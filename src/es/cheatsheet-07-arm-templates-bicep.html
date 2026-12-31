@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html><head><meta charset='utf-8'>
+<title>Cheatsheet AZ-104 — 07 · ARM templates y Bicep: estructura, despliegue, exportación y conversión</title>
+<link rel='stylesheet' href='../../styles/cheatsheet.css'>
+</head><body>
+<h1>Cheatsheet AZ-104 — 07 · ARM templates y Bicep: estructura, despliegue, exportación y conversión</h1>
+<h2>1. Anatomía de una plantilla ARM (JSON)</h2>
+<table>
+  <colgroup>
+    <col style='width:11.08%'>
+    <col style='width:8.92%'>
+    <col style='width:80.0%'>
+  </colgroup>
+  <thead>
+    <tr><th>Sección</th><th>Obligatoria</th><th>Qué contiene</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>$schema</code></td><td>Sí</td><td>URL del esquema según el ámbito: <code>deploymentTemplate.json#</code> (resource group), <code>subscriptionDeploymentTemplate.json#</code>, <code>managementGroupDeploymentTemplate.json#</code>, <code>tenantDeploymentTemplate.json#</code></td></tr>
+    <tr><td><code>contentVersion</code></td><td>Sí</td><td>Versión de la plantilla (<code>1.0.0.0</code>); solo informativa</td></tr>
+    <tr><td><code>parameters</code></td><td>No</td><td>Valores que se piden al desplegar: <code>type</code> (string, int, bool, object, array, <strong>secureString</strong>, secureObject), <code>defaultValue</code>, <code>allowedValues</code>, <code>minLength</code>, <code>maxLength</code>, <code>minValue</code>, <code>maxValue</code>, <code>metadata.description</code></td></tr>
+    <tr><td><code>variables</code></td><td>No</td><td>Valores calculados reutilizables</td></tr>
+    <tr><td><code>functions</code></td><td>No</td><td>Funciones definidas por el usuario (raras)</td></tr>
+    <tr><td><code>resources</code></td><td>Sí</td><td>Lista de recursos: <code>type</code>, <code>apiVersion</code>, <code>name</code>, <code>location</code>, <code>properties</code>, <code>dependsOn</code>, <code>condition</code>, <code>copy</code>, <code>tags</code>, <code>sku</code>, <code>kind</code></td></tr>
+    <tr><td><code>outputs</code></td><td>No</td><td>Valores devueltos al terminar (IDs, FQDN, claves)</td></tr>
+  </tbody>
+</table>
+<pre>{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "prefijo": { "type": "string", "minLength": 3, "maxLength": 11 },
+    "location": { "type": "string", "defaultValue": "[resourceGroup().location]" },
+    "sku": { "type": "string", "defaultValue": "Standard_LRS", "allowedValues": [ "Standard_LRS", "Standard_GRS" ] }
+  },
+  "variables": { "stName": "[toLower(concat(parameters('prefijo'), uniqueString(resourceGroup().id)))]" },
+  "resources": [ {
+    "type": "Microsoft.Storage/storageAccounts", "apiVersion": "2023-05-01",
+    "name": "[variables('stName')]", "location": "[parameters('location')]",
+    "sku": { "name": "[parameters('sku')]" }, "kind": "StorageV2",
+    "properties": { "supportsHttpsTrafficOnly": true }
+  } ],
+  "outputs": { "stId": { "type": "string", "value": "[resourceId('Microsoft.Storage/storageAccounts', variables('stName'))]" } }
+}</pre>
+<ul>
+  <li>Las <strong>expresiones</strong> van entre corchetes <code>[ ]</code>. Funciones que caen: <code>parameters()</code>, <code>variables()</code>, <code>resourceGroup().location</code>, <code>resourceGroup().id</code>, <code>subscription().subscriptionId</code>, <code>uniqueString()</code> (hash determinista para nombres únicos), <code>concat()</code> / <code>format()</code>, <code>toLower()</code>, <code>resourceId()</code>, <code>reference()</code> (propiedades en runtime de un recurso), <code>listKeys()</code> (claves de storage), <code>copyIndex()</code>, <code>utcNow()</code> (solo en defaultValue de un parámetro), <code>deployment().name</code>.</li>
+  <li><strong>dependsOn</strong> fija el orden cuando un recurso necesita a otro (NIC → VNet, VM → NIC); <code>reference()</code> y <code>listKeys()</code> <strong>por nombre</strong> a un recurso de la misma plantilla crean dependencia implícita; <code>resourceId()</code> no (añade <code>dependsOn</code>). <strong>copy</strong> despliega N instancias (<code>"copy": { "name": "vms", "count": 3 }</code> + <code>copyIndex()</code>); <strong>condition</strong> despliega solo si se cumple (<code>"condition": " [equals(parameters('crearPip'), 'yes')]"</code>).</li>
+  <li>Secretos: parámetro <code>secureString</code> y en el <strong>fichero de parámetros</strong> una referencia a <strong>Key Vault</strong> (<code>"reference": { "keyVault": { "id": "..." }, "secretName": "adminPassword" }</code>); el vault necesita <strong>"Enabled for template deployment"</strong> (<code>enabledForTemplateDeployment: true</code>) y quien despliega necesita <code>Microsoft.KeyVault/vaults/deploy/action</code> (incluido en <code>Key Vault Secrets Officer</code> / <code>Key Vault Administrator</code> o <code>Contributor</code>, <strong>no</strong> en <code>Key Vault Secrets User</code>).</li>
+</ul>
+<h2>2. Bicep: lo mismo, más corto</h2>
+<pre>targetScope = 'resourceGroup'                      // subscription | managementGroup | tenant
+@minLength(3)
+param prefijo string
+param location string = resourceGroup().location
+@allowed([ 'Standard_LRS', 'Standard_GRS' ])
+param sku string = 'Standard_LRS'
+@secure()
+param adminPassword string
+var stName = toLower('${prefijo}${uniqueString(resourceGroup().id)}')
+resource st 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+  name: stName
+  location: location
+  sku: { name: sku }
+  kind: 'StorageV2'
+  properties: { supportsHttpsTrafficOnly: true }
+}
+resource vnet 'Microsoft.Network/virtualNetworks@2024-01-01' existing = { name: 'vnet-prod' }   // referenciar sin crear
+resource nic 'Microsoft.Network/networkInterfaces@2024-01-01' = [for i in range(0, 3): {
+  name: 'nic-${i}'
+  location: location
+  properties: { ipConfigurations: [ { name: 'ipcfg', properties: { subnet: { id: vnet.properties.subnets[0].id } } } ] }
+}]
+module web './modules/webapp.bicep' = if (sku == 'Standard_GRS') { name: 'webDeploy', params: { location: location } }
+output stId string = st.id</pre>
+<ul>
+  <li><strong><code>dependsOn</code> implícito preferido</strong>: Bicep deduce las dependencias por los <strong>nombres simbólicos</strong> (<code>st.id</code>, <code>vnet.properties...</code>); <code>dependsOn: [ res ]</code> explícito es válido cuando no se referencia ninguna propiedad de ese recurso. Tipos y versiones de API con autocompletado en VS Code (extensión Bicep).</li>
+  <li>Palabras clave: <code>param</code>, <code>var</code>, <code>resource</code>, <code>module</code> (otro .bicep o un template spec / registry), <code>output</code>, <code>existing</code>, <code>targetScope</code>, decoradores <code>@secure()</code>, <code>@allowed()</code>, <code>@description()</code>, <code>@minLength</code>; bucles <code>[for x in lista: {...}]</code>, condiciones <code>= if (...) {...}</code>, interpolación <code>'${a}-${b}'</code>, operador <code>?:</code>.</li>
+  <li>Herramientas: <code>az bicep install</code> / <code>az bicep upgrade</code> / <code>az bicep version</code> · <code>az bicep build --file main.bicep</code> (Bicep → JSON) · <code>az bicep decompile --file template.json</code> (JSON → Bicep; revisar el resultado) · <code>bicep build</code> / <code>bicep decompile</code> si tienes el CLI de Bicep. Parámetros en <code>main.bicepparam</code> (<code>using 'main.bicep'</code> + <code>param prefijo = 'contoso'</code>) o en el <code>.parameters.json</code> clásico.</li>
+</ul>
+<h2>3. Desplegar</h2>
+<table>
+  <colgroup>
+    <col style='width:11.08%'>
+    <col style='width:37.12%'>
+    <col style='width:37.84%'>
+    <col style='width:13.96%'>
+  </colgroup>
+  <thead>
+    <tr><th>Ámbito</th><th>Azure CLI</th><th>PowerShell</th><th>Para qué</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Resource group</strong></td><td><code>az deployment group create -g RG1 --template-file main.bicep --parameters main.bicepparam</code> · <code>--parameters @main.parameters.json</code> · <code>--parameters prefijo=contoso</code></td><td><code>New-AzResourceGroupDeployment -ResourceGroupName RG1 -TemplateFile main.bicep -TemplateParameterFile main.parameters.json</code> · <code>-prefijo contoso</code></td><td>Lo habitual: recursos dentro de un RG</td></tr>
+    <tr><td><strong>Subscription</strong></td><td><code>az deployment sub create -l westeurope --template-file main.bicep</code></td><td><code>New-AzSubscriptionDeployment -Location westeurope - TemplateFile main.bicep</code> (alias <code>New-AzDeployment</code>)</td><td>Crear RGs, Policy, RBAC a nivel de suscripción</td></tr>
+    <tr><td><strong>Management group</strong></td><td><code>az deployment mg create -m mg-prod -l westeurope --template-file main.bicep</code></td><td><code>New-AzManagementGroupDeployment -ManagementGroupId mg-prod -Location westeurope ...</code></td><td>Policy / RBAC para muchas suscripciones</td></tr>
+    <tr><td><strong>Tenant</strong></td><td><code>az deployment tenant create -l westeurope ...</code></td><td><code>New-AzTenantDeployment ...</code></td><td>Management groups</td></tr>
+  </tbody>
+</table>
+<table>
+  <colgroup>
+    <col style='width:14.68%'>
+    <col style='width:85.32%'>
+  </colgroup>
+  <thead>
+    <tr><th>Opción</th><th>Detalle</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Modo Incremental</strong> (default)</td><td>Crea o actualiza lo que está en la plantilla; <strong>no toca</strong> lo que ya existe en el RG y no aparece</td></tr>
+    <tr><td><strong>Modo Complete</strong></td><td>Además <strong>borra</strong> los recursos del RG que <strong>no</strong> están en la plantilla (solo en ámbito RG; <code>--mode Complete</code> / <code>-Mode Complete</code>). "Ensure the RG contains only what the template defines" → Complete. Peligroso: valida antes con what-if</td></tr>
+    <tr><td><strong>What-if</strong></td><td><code>az deployment group what-if ...</code> / <code>az deployment group create ... --what-if</code> / <code>--confirm-with-what-if</code> · <code>New-AzResourceGroupDeployment -WhatIf</code> → lista Create / Modify / Delete / NoChange antes de aplicar</td></tr>
+    <tr><td><strong>Validate</strong></td><td><code>az deployment group validate ...</code> · <code>Test-AzResourceGroupDeployment</code> → sintaxis y esquema, no permisos ni cuotas</td></tr>
+    <tr><td><strong>Historial</strong></td><td>Resource group → <strong>Deployments</strong>: inputs, outputs, plantilla, errores; se puede <strong>Redeploy</strong>. Máximo <strong>800</strong> por RG (se auto-borran al acercarse; un lock CanNotDelete lo impide y los despliegues fallan)</td></tr>
+    <tr><td><strong>Permisos</strong></td><td>Contributor en el ámbito (<code>Microsoft.Resources/deployments/write</code> + los recursos); para asignar roles o Policy desde la plantilla, Owner / UAA / Resource Policy Contributor</td></tr>
+    <tr><td><strong>Despliegue desde el portal</strong></td><td>"Deploy a custom template" → editar, cargar fichero o elegir <strong>Quickstart template</strong>; cualquier recurso tiene <strong>Automation options</strong> / "Download a template for automation" antes de crearlo</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>El mismo despliegue (mismo nombre) se puede repetir: es <strong>idempotente</strong>. Nombres de despliegue repetidos sobrescriben la entrada del historial.</li>
+</ul>
+<h2>4. Exportar, reutilizar y organizar</h2>
+<table>
+  <colgroup>
+    <col style='width:13.53%'>
+    <col style='width:57.84%'>
+    <col style='width:28.63%'>
+  </colgroup>
+  <thead>
+    <tr><th>Qué</th><th>Cómo</th><th>Ojo</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Export template</strong> de un RG o recurso</td><td>RG → Export template · recurso → Export template · <code>az group export -n RG1</code> · <code>Export-AzResourceGroup -ResourceGroupName RG1 -Path .</code></td><td>Refleja el <strong>estado actual</strong>, puede faltar alguna propiedad o incluir valores fijos: revisar y parametrizar. No exporta secretos</td></tr>
+    <tr><td><strong>Plantilla de un despliegue</strong></td><td>RG → Deployments → despliegue → <strong>Template</strong></td><td>Es <strong>exactamente</strong> la plantilla y parámetros que se usaron</td></tr>
+    <tr><td><strong>Convertir JSON → Bicep</strong></td><td><code>az bicep decompile --file template.json</code></td><td>Mejor desde una plantilla limpia; avisa de lo que no puede convertir</td></tr>
+    <tr><td><strong>Template specs</strong></td><td><code>az ts create --name tsStorage --version 1.0 -g RG1 -l westeurope --template-file main.bicep</code> · <code>New-AzTemplateSpec</code> · desplegar: <code>az deployment group create --template-spec &lt;id&gt;</code> · <code>New-AzResourceGroupDeployment -TemplateSpecId &lt;id&gt;</code></td><td>Plantilla <strong>versionada como recurso</strong> de Azure, compartida con RBAC (Template Spec Reader) sin repositorio ni SAS</td></tr>
+    <tr><td><strong>Deployment stacks</strong></td><td><code>az stack group|sub|mg create --name s1 ... --template-file main.bicep --action-on-unmanage detachAll|deleteResources|deleteAll --deny-settings-mode none|denyDelete|denyWriteAndDelete</code> (<code>--deny-settings-excluded-principals</code> / <code>--deny-settings-excluded-actions</code>)</td><td>Ciclo de vida y protección: <code>detachAll</code> conserva los recursos desvinculados, <code>deleteResources</code> los borra, <code>deleteAll</code> borra recursos + RGs; los deny settings crean <strong>deny assignments</strong> que prevalecen sobre <code>Owner</code>/<code>Contributor</code>; sustituyen a <strong>Blueprints</strong> (retirados)</td></tr>
+    <tr><td><strong>Nested / linked templates</strong></td><td>Nested: plantilla embebida en <code>Microsoft.Resources/deployments</code>. Linked: <code>templateLink.uri</code> a una URL <strong>accesible</strong> (storage + SAS, GitHub) o <code>relativePath</code> con template specs</td><td>Para modularizar; en Bicep se usan <strong>módulos</strong></td></tr>
+    <tr><td><strong>Quickstart templates</strong></td><td>Galería <code>azure/azure-quickstart-templates</code></td><td>Punto de partida; se despliegan desde el portal con "Deploy to Azure"</td></tr>
+  </tbody>
+</table>
+<h2>5. Errores típicos y qué significan</h2>
+<table>
+  <colgroup>
+    <col style='width:28.06%'>
+    <col style='width:20.86%'>
+    <col style='width:51.08%'>
+  </colgroup>
+  <thead>
+    <tr><th>Error</th><th>Causa</th><th>Solución</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>InvalidTemplate</code></td><td>Sintaxis, expresión mal escrita, parámetro sin valor</td><td>Validar / what-if; revisar corchetes y comillas</td></tr>
+    <tr><td><code>ResourceNotFound</code> al desplegar</td><td>Falta <code>dependsOn</code> o referencia a algo que aún no existe</td><td>Añadir dependencia (en Bicep, usar el nombre simbólico)</td></tr>
+    <tr><td><code>DeploymentQuotaExceeded</code></td><td>800 despliegues en el historial</td><td>Borrar entradas antiguas (<code>az deployment group delete</code>) o quitar el lock que impide limpiarlas</td></tr>
+    <tr><td><code>RequestDisallowedByPolicy</code></td><td>Una Azure Policy bloquea el recurso (ubicación, SKU, tag)</td><td>Cumplir la política o pedir exención</td></tr>
+    <tr><td><code>SkuNotAvailable</code> / <code>OperationNotAllowed</code> (cuota)</td><td>SKU no disponible en la región o cuota agotada</td><td>Otra región / tamaño o aumentar cuota</td></tr>
+    <tr><td><code>StorageAccountAlreadyTaken</code> / <code>Conflict</code></td><td>Nombre global repetido</td><td><code>uniqueString()</code> en el nombre</td></tr>
+    <tr><td><code>MissingSubscriptionRegistration</code></td><td>Resource provider no registrado</td><td><code>az provider register --namespace Microsoft.X</code></td></tr>
+    <tr><td><code>NoRegisteredProviderFound</code> / apiVersion inválida</td><td><code>apiVersion</code> inexistente para el tipo</td><td>Usar una versión válida (<code>az provider show -n Microsoft.Compute --query "resourceTypes[?resourceType=='virtualMachines'].apiVersions"</code>)</td></tr>
+    <tr><td>Recursos borrados tras desplegar</td><td>Se usó <strong>modo Complete</strong></td><td>Usar Incremental o incluir todo en la plantilla</td></tr>
+    <tr><td>Acceso denegado al secreto de Key Vault durante el despliegue</td><td>Vault sin "enabled for template deployment" o sin permiso deploy/action</td><td>Activar la opción y dar permiso</td></tr>
+  </tbody>
+</table>
+<h2>6. Comandos que caen</h2>
+<table>
+  <colgroup>
+    <col style='width:10.65%'>
+    <col style='width:49.64%'>
+    <col style='width:39.71%'>
+  </colgroup>
+  <thead>
+    <tr><th>Tarea</th><th>PowerShell (Az.Resources)</th><th>Azure CLI</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Desplegar en RG</td><td><code>New-AzResourceGroupDeployment -ResourceGroupName RG1 -TemplateFile main.bicep -TemplateParameterFile main.parameters.json -Mode Incremental</code></td><td><code>az deployment group create -g RG1 --template-file main.bicep --parameters main.bicepparam --mode Incremental</code></td></tr>
+    <tr><td>Parámetro inline y URI</td><td><code>-TemplateUri https://.../azuredeploy.json -TemplateParameterObject @{ prefijo = "contoso" }</code></td><td><code>--template-uri https://.../azuredeploy.json --parameters prefijo=contoso</code></td></tr>
+    <tr><td>What-if / validar</td><td><code>New-AzResourceGroupDeployment ... -WhatIf</code> · <code>Test-AzResourceGroupDeployment ...</code></td><td><code>az deployment group what-if ...</code> · <code>az deployment group create ... --what-if</code> / <code>--confirm-with-what-if</code> · <code>az deployment group validate ...</code></td></tr>
+    <tr><td>Suscripción</td><td><code>New-AzSubscriptionDeployment -Location westeurope -TemplateFile main.bicep</code></td><td><code>az deployment sub create -l westeurope --template-file main.bicep</code></td></tr>
+    <tr><td>Historial</td><td><code>Get-AzResourceGroupDeployment -ResourceGroupName RG1</code> · <code>Get-AzResourceGroupDeploymentOperation</code> · <code>Remove-AzResourceGroupDeployment</code></td><td><code>az deployment group list -g RG1 -o table</code> · <code>az deployment operation group list</code> · <code>az deployment group delete</code></td></tr>
+    <tr><td>Exportar</td><td><code>Export-AzResourceGroup -ResourceGroupName RG1 -Path .</code> · <code>Save-AzResourceGroupDeploymentTemplate -ResourceGroupName RG1 - DeploymentName d1</code></td><td><code>az group export -n RG1 &gt; rg.json</code> · <code>az deployment group export -g RG1 -n d1</code></td></tr>
+    <tr><td>Bicep</td><td><code>bicep build main.bicep</code> · <code>bicep decompile template.json</code></td><td><code>az bicep build --file main.bicep</code> · <code>az bicep decompile --file template.json</code> · <code>az bicep upgrade</code></td></tr>
+    <tr><td>Template spec</td><td><code>New-AzTemplateSpec -Name ts1 -Version 1.0 -ResourceGroupName RG1 -Location westeurope -TemplateFile main.bicep</code></td><td><code>az ts create --name ts1 --version 1.0 -g RG1 -l westeurope --template-file main.bicep</code></td></tr>
+    <tr><td>Deployment stack</td><td><code>New-AzResourceGroupDeploymentStack -Name s1 -ResourceGroupName RG1 -TemplateFile main.bicep -ActionOnUnmanage DeleteAll -DenySettingsMode DenyDelete</code> (también <code>New-AzSubscriptionDeploymentStack</code> / <code>New-AzManagementGroupDeploymentStack</code>)</td><td><code>az stack group|sub|mg create --name s1 ... --template-file main.bicep --action-on-unmanage detachAll|deleteResources|deleteAll --deny-settings-mode none|denyDelete|denyWriteAndDelete</code></td></tr>
+  </tbody>
+</table>
+<h2>7. Árbol de decisión</h2>
+<pre>¿Qué pide el enunciado?
+├─ Desplegar lo mismo varias veces sin cambios (idempotente) ........... ARM / Bicep en modo Incremental
+├─ Que el RG quede exactamente como la plantilla ....................... Modo Complete (solo RG)
+├─ Ver qué cambiará antes de aplicar ................................... What-if
+├─ Reutilizar lo que ya existe como plantilla .......................... Export template (RG / recurso) o Deployments → Template
+├─ Convertir una plantilla JSON a Bicep ................................ az bicep decompile
+├─ Compartir plantillas versionadas con el equipo ...................... Template specs (RBAC)
+├─ Contraseña en la plantilla sin exponerla ............................ secureString + referencia a Key Vault en parámetros
+├─ Nombre único para una storage account ............................... uniqueString(resourceGroup().id)
+├─ Tres VMs iguales .................................................... copy (ARM) / for (Bicep)
+├─ Recurso solo en producción .......................................... condition (ARM) / if (Bicep)
+├─ Crear resource groups o policies desde la plantilla ................. Despliegue de ámbito subscription / management group
+├─ "DeploymentQuotaExceeded" ........................................... Borrar historial (800) o quitar lock CanNotDelete
+└─ Sustituto de Blueprints ............................................. Template specs + deployment stacks</pre>
+<h2>8. Señales → respuesta</h2>
+<table>
+  <colgroup>
+    <col style='width:41.73%'>
+    <col style='width:58.27%'>
+  </colgroup>
+  <thead>
+    <tr><th>Enunciado</th><th>Respuesta</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>"deploy the template without affecting existing resources"</td><td>Incremental (default)</td></tr>
+    <tr><td>"resources not in the template must be deleted"</td><td>Complete</td></tr>
+    <tr><td>"preview changes before deploying"</td><td><code>what-if</code> / <code>-WhatIf</code></td></tr>
+    <tr><td>"template fails: resource not found"</td><td>Falta dependsOn (o referencia a recurso no creado)</td></tr>
+    <tr><td>"storage account name must be unique", "same template in several RGs"</td><td><code>uniqueString()</code></td></tr>
+    <tr><td>"password must not be stored in the template or parameter file"</td><td>secureString + Key Vault reference (enabled for template deployment)</td></tr>
+    <tr><td>"deploy N identical VMs"</td><td>copy / for loop</td></tr>
+    <tr><td>"VM deploys only when parameter is true"</td><td>condition / if</td></tr>
+    <tr><td>"reuse the exact template that created the resources"</td><td>RG → Deployments → Template</td></tr>
+    <tr><td>"export template is missing some properties"</td><td>Normal: el export refleja el estado y no todas las propiedades; usar la del despliegue o completarlo</td></tr>
+    <tr><td>"store templates in Azure and control access with RBAC"</td><td>Template specs</td></tr>
+    <tr><td>"convert Bicep to JSON for a tool that only reads ARM"</td><td><code>az bicep build</code></td></tr>
+    <tr><td>"deploy to a subscription scope", "create resource groups"</td><td><code>az deployment sub create</code> / <code>New-AzSubscriptionDeployment</code></td></tr>
+    <tr><td>"the deployment history is full"</td><td>Borrar despliegues antiguos (límite 800)</td></tr>
+    <tr><td>"a resource lock prevents deployments"</td><td>CanNotDelete en el RG impide limpiar el historial</td></tr>
+    <tr><td>"assign a tag / policy during deployment at subscription"</td><td>Despliegue a nivel de suscripción con <code>Microsoft.Authorization/policyAssignments</code></td></tr>
+  </tbody>
+</table>
+<h2>9. Errores a evitar</h2>
+<ol>
+  <li>Usar modo Complete en un RG compartido: borra todo lo que no esté en la plantilla.</li>
+  <li>Olvidar <code>dependsOn</code> en JSON (en Bicep lo resuelven los nombres simbólicos).</li>
+  <li>Poner contraseñas en texto claro: <code>secureString</code> + Key Vault.</li>
+  <li>Hardcodear la región: <code>resourceGroup().location</code> o un parámetro.</li>
+  <li>Esperar que <code>validate</code> detecte cuotas, políticas o nombres repetidos: solo comprueba esquema y sintaxis; <code>what-if</code> va más lejos.</li>
+  <li>Exportar un RG y desplegarlo tal cual sin parametrizar nombres y revisar propiedades.</li>
+  <li>Confundir template spec (plantilla versionada) con deployment stack (gestión del ciclo de vida) o con Blueprints (retirado).</li>
+  <li>Desplegar a nivel de RG una plantilla cuyo <code>$schema</code> es de suscripción (o al revés).</li>
+</ol>
+</body></html>

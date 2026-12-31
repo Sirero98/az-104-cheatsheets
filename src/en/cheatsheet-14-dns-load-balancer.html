@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html><head><meta charset='utf-8'>
+<title>Cheatsheet AZ-104 — 14 · DNS and load balancing: Azure DNS, private zones, Load Balancer and Application Gateway</title>
+<link rel='stylesheet' href='../../styles/cheatsheet.css'>
+</head><body>
+<h1>Cheatsheet AZ-104 — 14 · DNS and load balancing: Azure DNS, private zones, Load Balancer and Application Gateway</h1>
+<h2>1. Azure DNS (public zones)</h2>
+<table>
+  <colgroup>
+    <col style='width:10.5%'>
+    <col style='width:89.5%'>
+  </colgroup>
+  <thead>
+    <tr><th>Concept</th><th>Detail</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Zone</strong></td><td>Hosts the records of a domain you already <strong>own</strong> (Azure DNS <strong>does not sell</strong> domains: that is <strong>App Service Domain</strong>). On creation it receives 4 name servers (<code>ns1-xx.azure-dns.com / .net / .org / .info</code>): you must <strong>delegate</strong> at the registrar by changing the domain's <strong>NS</strong> records. Several zones with the same name can coexist (in different RGs); only the delegated one answers</td></tr>
+    <tr><td><strong>Records</strong></td><td>A, AAAA, <strong>CNAME</strong>, MX, NS, PTR, SOA, SRV, TXT, CAA; record set = same name and type; <strong>TTL</strong> per record set. Apex <strong><code>SOA</code> and <code>NS</code></strong> record sets are created automatically and <strong>cannot be deleted</strong>. A <strong>CNAME</strong> cannot coexist with other types under the same name nor sit at the <strong>apex</strong> (<code>@</code>)</td></tr>
+    <tr><td><strong>Alias records</strong></td><td>Point to an <strong>Azure resource</strong> (Standard Public IP, Traffic Manager profile, Front Door / CDN endpoint, Static Web App — <strong>App Service Web Apps are NOT a valid Alias target!</strong>) or to another record set of the same type in the zone; update automatically if the IP changes. <strong>At the zone apex <code>@</code>, ONLY <code>A</code> or <code>AAAA</code> Alias records are valid — NEVER <code>CNAME</code> (not even CNAME-alias)</strong>. For an App Service Web App at <code>@</code>, use a standard <code>A</code> record + <code>asuid</code> <code>TXT</code> verification</td></tr>
+    <tr><td><strong>Subdomains</strong></td><td>Child zone (<code>dev.contoso.com</code>) delegated with <strong>NS</strong> records in the parent zone</td></tr>
+    <tr><td><strong>Import / export</strong></td><td>BIND zone files: <code>az network dns zone import / export</code></td></tr>
+    <tr><td><strong>Permissions</strong></td><td><strong>DNS Zone Contributor</strong>; RBAC per zone or per record set</td></tr>
+    <tr><td><strong>DNSSEC</strong></td><td>Zone signing (DS in the parent)</td></tr>
+    <tr><td>Verify</td><td><code>nslookup -type=SOA contoso.com</code> · <code>nslookup www.contoso.com ns1-01.azure-dns.com</code> · <code>dig</code></td></tr>
+  </tbody>
+</table>
+<h2>2. Private resolution</h2>
+<table>
+  <colgroup>
+    <col style='width:14.1%'>
+    <col style='width:38.71%'>
+    <col style='width:47.19%'>
+  </colgroup>
+  <thead>
+    <tr><th>Mechanism</th><th>What it resolves</th><th>Detail</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Azure-provided DNS</strong> (default, 168.63.129.16)</td><td>Names of VMs in the <strong>same VNet</strong> (<code>internal.cloudapp.net</code> suffix) and public names</td><td>Does not cross VNets; cannot be customized</td></tr>
+    <tr><td><strong>Private DNS zone</strong></td><td>Your own names (<code>contoso.internal</code>, <code>privatelink.*</code>) for one or several VNets</td><td>Linked to up to <strong>1,000</strong> VNets per zone, of which max <strong>100</strong> can enable <strong>auto-registration</strong> (Azure creates/deletes VM <strong>A</strong> records; <strong>max 1 auto-registration zone per VNet</strong>; guest OS hostname changes update auto-registered <code>A</code> records only after <strong>VM restart / DHCP renew</strong>); single link per zone-VNet pair; also <strong>reverse</strong> zones (PTR) and <strong>split-horizon</strong> (same zone name public &amp; private)</td></tr>
+    <tr><td><strong>Custom DNS</strong> (on the VNet or NIC)</td><td>Whatever your server decides (DC, BIND)</td><td>To resolve AD / on-prem; the server must <strong>forward</strong> to 168.63.129.16 for Azure names; VMs need a restart after changing the setting</td></tr>
+    <tr><td><strong>Azure DNS Private Resolver</strong></td><td><strong>VM-less</strong> bridge between on-prem and Azure: <strong>inbound endpoint</strong> (IP in your VNet to which on-prem forwards the queries for private / privatelink zones) and <strong>outbound endpoint + ruleset</strong> (Azure forwards specific domains to the on-prem DNS servers)</td><td>Replaces VM-based forwarders; linked to VNets like a zone</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>"VMs in VNet A must resolve VMs in VNet B by name" → a Private DNS zone linked to both (registration on those that create VMs) <strong>or</strong> custom DNS; peering only provides IP, not names.</li>
+  <li>"On-premises clients must resolve the private endpoint of the storage account" → Private Resolver <strong>inbound</strong> + conditional forwarding of <code>privatelink.blob.core.windows.net</code> from the on-prem DNS servers.</li>
+  <li>"Azure VMs must resolve contoso.local on-premises" → <strong>outbound</strong> endpoint with ruleset <code>contoso.local → on-prem DNS IP</code> (or custom DNS pointing to the DC).</li>
+</ul>
+<h2>3. Azure Load Balancer (layer 4)</h2>
+<table>
+  <colgroup>
+    <col style='width:10.65%'>
+    <col style='width:89.35%'>
+  </colgroup>
+  <thead>
+    <tr><th>Component</th><th>Detail</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>SKU</strong></td><td><strong>Standard</strong>: backend any VM / VMSS in a <strong>single VNet</strong> (by NIC or by IP), <strong>zone-redundant</strong>, <strong>99.99 %</strong> SLA, TCP / HTTP / <strong>HTTPS</strong> probes, <strong>HA ports</strong>, <strong>outbound rules</strong>, multiple frontends, TCP reset, <strong>secure by default</strong> (inbound traffic requires an <strong>NSG</strong> that allows it), global peering and Private Link; <strong>Standard</strong> public IP mandatory. <strong>Basic</strong>: <strong>retired on September 30, 2025</strong> (no SLA, availability set / VMSS only, open by default). <strong>Gateway</strong>: for NVA chains</td></tr>
+    <tr><td><strong>Public vs internal</strong></td><td>Public: frontend with a Standard public IP (internet → VMs) · <strong>Internal (ILB)</strong>: frontend with a <strong>private IP</strong> from a subnet (web tier → app tier, on-prem → Azure); frontends can be <strong>zone-redundant</strong> or <strong>zonal</strong> (pinned to 1 zone)</td></tr>
+    <tr><td><strong>Backend pool</strong></td><td>VM / VMSS NICs or <strong>IP addresses</strong> in the same VNet; <strong>no</strong> availability set needed; VMs across several zones</td></tr>
+    <tr><td><strong>Health probe</strong></td><td>TCP (handshake) · HTTP / HTTPS (GET to a path; only <strong>200</strong> = healthy); default interval <strong>5 s</strong> in the portal (15 s via API), failure threshold; source <strong>168.63.129.16</strong> (AzureLoadBalancer tag); if <strong>all</strong> fail, Standard keeps the existing TCP flows but sends no new ones</td></tr>
+    <tr><td><strong>Load balancing rule</strong></td><td>Frontend IP:port → backend port, <strong>TCP / UDP</strong> protocol, probe, <strong>session persistence</strong>: <strong>5-tuple (<code>None</code>)</strong> default hash · <strong>2-tuple (<code>SourceIP</code></strong> / Client IP) · <strong>3-tuple (<code>SourceIPProtocol</code></strong> / Client IP and protocol), <strong>idle timeout</strong> 4-100 min (default 4), <strong>floating IP</strong> (Direct Server Return: for <strong>SQL Always On listener</strong> and NVAs), TCP reset</td></tr>
+    <tr><td><strong>HA ports</strong> (ILB only)</td><td>One rule for <strong>all ports</strong> (and protocols): highly available NVAs</td></tr>
+    <tr><td><strong>Inbound NAT rule</strong></td><td>Port forwarding to <strong>one</strong> specific VM (e.g. frontend 50001 → VM1:3389, 50002 → VM2:3389); no probe required</td></tr>
+    <tr><td><strong>Outbound rule</strong></td><td>Explicit SNAT so the backend reaches the internet through the LB's public IP (<strong>public</strong> Standard LB only); a Standard ILB <strong>provides no outbound access</strong>: NAT Gateway (recommended), PIP or public LB with outbound rule</td></tr>
+    <tr><td><strong>Global tier</strong></td><td>Cross-region LB (public) that distributes across regional LBs</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>It is <strong>layer 4</strong>: it does not terminate TLS, does not route by URL or host, does not inspect. For that, <strong>Application Gateway</strong>.</li>
+</ul>
+<h2>4. Choosing the load balancer</h2>
+<table>
+  <colgroup>
+    <col style='width:11.08%'>
+    <col style='width:7.77%'>
+    <col style='width:8.63%'>
+    <col style='width:49.64%'>
+    <col style='width:22.88%'>
+  </colgroup>
+  <thead>
+    <tr><th>Service</th><th>Layer</th><th>Scope</th><th>Purpose</th><th>Signal</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Load Balancer</strong></td><td>4 (TCP / UDP)</td><td>Regional</td><td>VMs / VMSS, non-HTTP traffic, minimum latency, ILB between tiers, SQL listener</td><td>"TCP", "UDP", "internal", "SQL Always On", "RDP port forwarding"</td></tr>
+    <tr><td><strong>Application Gateway</strong></td><td>7 (HTTP / HTTPS)</td><td>Regional</td><td><strong>WAF</strong>, TLS termination, <strong>URL / host-based routing</strong> (multi-site), cookie affinity, redirection, rewrite, autoscale v2, VM / VMSS / App Service / IP backends; dedicated subnet (/24 recommended)</td><td>"web application firewall", "/images to pool A", "multiple sites one IP", "SSL offload"</td></tr>
+    <tr><td><strong>Front Door</strong></td><td>7 global</td><td>Global (anycast)</td><td>Global entry point for multi-region web apps with <strong>CDN</strong>, WAF, TLS, fast failover, caching</td><td>"global", "lowest latency worldwide", "web app in two regions"</td></tr>
+    <tr><td><strong>Traffic Manager</strong></td><td>DNS</td><td>Global</td><td>Returns the endpoint IP according to the method: <strong>Priority</strong> (failover), <strong>Weighted</strong>, <strong>Performance</strong> (latency), <strong>Geographic</strong>, Multivalue, Subnet; Azure, <strong>external</strong> or nested endpoints; does not proxy traffic, DNS TTL</td><td>"DNS-based", "failover to another region", "route by user location", "any protocol"</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>"HTTP + regional" → App Gateway · "HTTP + global" → Front Door · "non-HTTP + regional" → Load Balancer · "non-HTTP + global" or external endpoints → Traffic Manager. They combine: Traffic Manager / Front Door in front of regional App Gateways or LBs.</li>
+</ul>
+<h2>5. Azure Application Gateway (Layer 7)</h2>
+<table>
+  <colgroup>
+    <col style='width:18.0%'>
+    <col style='width:82.0%'>
+  </colgroup>
+  <thead>
+    <tr><th>Component (<code>Standard_v2</code> / <code>WAF_v2</code>)</th><th>Detail</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Dedicated subnet</strong></td><td><code>/24</code> recommended; holds <strong>only Application Gateways</strong>. If an NSG is attached, it <strong>MUST allow inbound <code>GatewayManager</code> TCP <code>65200-65535</code></strong> (v2) and <code>AzureLoadBalancer</code>; <strong>NO <code>0.0.0.0/0</code> UDR</strong> on this subnet</td></tr>
+    <tr><td><strong>Frontend IP</strong></td><td><strong>Standard static Public IP</strong>, Private IP, or both (v2 requires a Public IP if private is also used unless private-only preview/config); supports <strong>autoscale</strong> (0-125 instances) and <strong>zone redundancy</strong></td></tr>
+    <tr><td><strong>Listeners</strong></td><td><strong>Basic</strong> (all requests on port) vs <strong>Multi-site</strong> (matches <code>Host</code> header / wildcards <code>*</code> and <code>?</code>, evaluated by rule priority); HTTP or HTTPS <strong>TLS termination</strong> (PFX upload or Key Vault certificate via <strong>User-Assigned Managed Identity</strong>)</td></tr>
+    <tr><td><strong>Request Routing Rules</strong></td><td>Ties Listener → Backend Settings + Backend Pool: <strong>Basic</strong> vs <strong>Path-based</strong> (e.g. <code>/images/*</code> → Pool A, <code>/video/*</code> → Pool B + Default pool); supports HTTP→HTTPS <strong>Redirection</strong> and <strong>Rewrite sets</strong> (modify HTTP headers / URL path &amp; query string)</td></tr>
+    <tr><td><strong>Backend Settings</strong></td><td>Formerly HTTP Settings: protocol/port (HTTP TLS offload vs HTTPS <strong>end-to-end TLS</strong> with trusted root/well-known CA), <strong>Cookie-based session affinity</strong>, connection draining, request timeout, <strong>Override with new host name / Pick host name from backend target</strong> (<strong>mandatory for App Service / multi-tenant PaaS backends!</strong>), and custom <strong>Health Probes</strong> (fix <code>502 Bad Gateway</code>)</td></tr>
+    <tr><td><strong>Backend Pools &amp; WAF</strong></td><td>Targets: VMs, VMSS, NICs, <strong>IPs / FQDNs across peered VNets or on-prem</strong>, and <strong>App Service</strong>. <strong>WAF Policy</strong> (OWASP CRS, custom rules, bot protection, geo-filtering) runs in <strong>Detection</strong> (logs only) or <strong>Prevention</strong> (blocks attacks) mode</td></tr>
+  </tbody>
+</table>
+<h2>6. Load Balancer troubleshooting</h2>
+<table>
+  <colgroup>
+    <col style='width:17.84%'>
+    <col style='width:49.93%'>
+    <col style='width:32.23%'>
+  </colgroup>
+  <thead>
+    <tr><th>Symptom</th><th>Usual cause</th><th>Fix</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>All backends <strong>unhealthy</strong></td><td>The app is not listening on the probe port, the <strong>NSG</strong> blocks AzureLoadBalancer, the OS firewall, or the HTTP path does not return <strong>200</strong></td><td>Check the listener, allow 168.63.129.16, adjust the probe (TCP vs HTTP and path)</td></tr>
+    <tr><td>Public LB unreachable from the internet</td><td>Standard LB is <strong>secure by default</strong>: NSG rule missing on subnet / NIC; public IP SKU does not match</td><td>Allow in NSG; Standard IP with Standard LB</td></tr>
+    <tr><td>The same VM always receives the traffic</td><td><strong>Session persistence</strong> Client IP, or few clients (hash)</td><td>Set None if affinity is not needed</td></tr>
+    <tr><td>VM behind an ILB has no internet</td><td>Standard ILB provides no SNAT</td><td>NAT Gateway / outbound rule of a public LB / PIP</td></tr>
+    <tr><td>VM from another VNet cannot be added</td><td>Backend from <strong>one VNet</strong> only</td><td>Peering is not enough; move it or use App Gateway by IP</td></tr>
+    <tr><td>RDP to each VM on a different port</td><td>—</td><td>Inbound NAT rules</td></tr>
+    <tr><td>SQL listener does not respond</td><td><strong>Floating IP</strong> missing on the rule</td><td>Enable floating IP and configure the listener</td></tr>
+    <tr><td>Asymmetric traffic, timeouts with NVA</td><td>UDRs without HA ports / without symmetric flows</td><td>HA ports + consistent routes</td></tr>
+    <tr><td>SNAT port exhaustion</td><td>Many outbound connections through the same IP</td><td>NAT Gateway (64,512 ports per IP, several IPs)</td></tr>
+    <tr><td>Metrics</td><td><strong>Health probe status</strong>, <strong>Data path availability</strong>, SNAT connection count</td><td>Monitor → Metrics of the LB</td></tr>
+  </tbody>
+</table>
+<h2>7. Commands that show up</h2>
+<table>
+  <colgroup>
+    <col style='width:7.05%'>
+    <col style='width:58.71%'>
+    <col style='width:34.24%'>
+  </colgroup>
+  <thead>
+    <tr><th>Task</th><th>PowerShell (Az.Network / Az.Dns)</th><th>Azure CLI</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Zone and records</td><td><code>New-AzDnsZone -Name contoso.com -ResourceGroupName RG1</code> · <code>New-AzDnsRecordSet -Name www -RecordType A -ZoneName contoso.com -ResourceGroupName RG1 -Ttl 3600 - DnsRecords (New-AzDnsRecordConfig -IPv4Address 203.0.113.10)</code> · alias: <code>- TargetResourceId &lt;pip id&gt;</code> · <code>Get-AzDnsRecordSet</code></td><td><code>az network dns zone create -g RG1 -n contoso.com</code> · <code>az network dns record-set a add-record -g RG1 -z contoso.com -n www -a 203.0.113.10</code> · <code>az network dns record-set a create -g RG1 -z contoso.com -n @ --target-resource &lt;pip id&gt;</code> · <code>az network dns record-set cname set-record -g RG1 -z contoso.com -n app - c app1.azurewebsites.net</code> · <code>az network dns zone show -g RG1 -n contoso.com --query nameServers</code></td></tr>
+    <tr><td>Private zone</td><td><code>New-AzPrivateDnsZone -Name contoso.internal -ResourceGroupName RG1</code> · <code>New-AzPrivateDnsVirtualNetworkLink -ZoneName contoso.internal -ResourceGroupName RG1 - Name link1 -VirtualNetworkId &lt;id&gt; -EnableRegistration</code> · <code>New-AzPrivateDnsRecordSet - Name db -RecordType A -ZoneName contoso.internal -ResourceGroupName RG1 -Ttl 300 - PrivateDnsRecords (New-AzPrivateDnsRecordConfig -IPv4Address 10.0.1.4)</code></td><td><code>az network private-dns zone create -g RG1 -n contoso.internal</code> · <code>az network private-dns link vnet create -g RG1 -z contoso.internal -n link1 -v vnet1 --registration-enabled true</code> · <code>az network private-dns record-set a add-record -g RG1 -z contoso.internal -n db -a 10.0.1.4</code></td></tr>
+    <tr><td>VNet DNS</td><td><code>$vnet.DhcpOptions.DnsServers = @("10.0.0.4"); Set-AzVirtualNetwork</code></td><td><code>az network vnet update -g RG1 -n vnet1 --dns-servers 10.0.0.4 10.0.0.5</code> (back to Azure: <code>--dns-servers null</code>)</td></tr>
+    <tr><td>Private Resolver</td><td><code>New-AzDnsResolver</code> · <code>New-AzDnsResolverInboundEndpoint</code> · <code>New-AzDnsResolverOutboundEndpoint</code> · <code>New-AzDnsForwardingRuleset</code> · <code>New-AzDnsForwardingRulesetForwardingRule</code></td><td><code>az dns-resolver create</code> · <code>az dns-resolver inbound-endpoint create</code> · <code>az dns-resolver outbound-endpoint create</code> · <code>az dns-resolver forwarding-ruleset create</code> · <code>az dns-resolver forwarding-rule create --domain-name contoso.local. --target-dns-servers '[{"ip-address":"192.168.1.10"}]'</code></td></tr>
+    <tr><td>Load Balancer</td><td><code>New-AzLoadBalancer -Name lb1 -ResourceGroupName RG1 -Location westeurope -Sku Standard -FrontendIpConfiguration $fe -BackendAddressPool $be -Probe $probe - LoadBalancingRule $rule</code> with <code>New-AzLoadBalancerFrontendIpConfig</code>, <code>New-AzLoadBalancerBackendAddressPoolConfig</code>, <code>New-AzLoadBalancerProbeConfig -Protocol Http -Port 80 -RequestPath / -IntervalInSeconds 5 -ProbeCount 2</code>, <code>New-AzLoadBalancerRuleConfig -Protocol Tcp -FrontendPort 80 -BackendPort 80 - EnableFloatingIP -LoadDistribution SourceIP</code> · NAT: <code>Add-AzLoadBalancerInboundNatRuleConfig</code> · add a NIC: <code>$nic.IpConfigurations[0].LoadBalancerBackendAddressPools.Add($pool); Set-AzNetworkInterface</code></td><td><code>az network lb create -g RG1 -n lb1 --sku Standard --public-ip-address pip-lb --frontend-ip-name fe --backend-pool-name be</code> (internal: <code>--vnet-name vnet1 --subnet sub1 --private-ip-address 10.0.1.100</code>) · <code>az network lb probe create -g RG1 --lb-name lb1 -n p80 --protocol Http --port 80 --path / --interval 5 --threshold 2</code> · <code>az network lb rule create -g RG1 --lb-name lb1 -n r80 --protocol Tcp --frontend-port 80 --backend-port 80 --frontend-ip-name fe --backend-pool-name be --probe-name p80 --load-distribution SourceIP --floating-ip true --idle-timeout 15</code> · <code>az network lb inbound-nat-rule create -g RG1 --lb-name lb1 -n rdp1 --protocol Tcp --frontend-port 50001 --backend-port 3389 - -frontend-ip-name fe</code> · <code>az network nic ip-config address-pool add -g RG1 --nic-name nic1 -n ipconfig1 --lb-name lb1 --address-pool be</code> · <code>az network lb outbound-rule create</code></td></tr>
+    <tr><td>App Gateway / Traffic Manager (quick)</td><td><code>New-AzApplicationGateway</code> · <code>New-AzTrafficManagerProfile -TrafficRoutingMethod Priority -RelativeDnsName contoso -Ttl 30 -MonitorProtocol HTTPS -MonitorPort 443 -MonitorPath /</code> + <code>New-AzTrafficManagerEndpoint</code></td><td><code>az network application-gateway create --sku WAF_v2 ...</code> · <code>az network traffic-manager profile create -n tm1 -g RG1 --routing-method Performance --unique-dns-name contoso</code> · <code>az network traffic-manager endpoint create --type azureEndpoints --target-resource-id &lt;pip id&gt;</code></td></tr>
+  </tbody>
+</table>
+<h2>8. Decision tree</h2>
+<pre>What does the wording ask for?
+├─ Host a public domain I already own ................................ Azure DNS zone + delegate NS at the registrar
+├─ Buy a domain from Azure ........................................... App Service Domain
+├─ contoso.com (apex @) → Traffic Manager / Public IP / Front Door ... A / AAAA Alias record (NEVER CNAME at @; App Service uses A + asuid TXT)
+├─ Private names across several VNets ................................ Private DNS zone linked to all the VNets
+├─ On-prem resolves private zones / private endpoints ................ DNS Private Resolver inbound + on-prem conditional forwarding
+├─ Azure resolves on-prem domains .................................... Private Resolver outbound + ruleset (or custom DNS)
+├─ Distribute TCP / UDP across VMs in one VNet ....................... Standard Load Balancer (public or internal)
+├─ RDP to each VM on different ports of one IP ....................... Inbound NAT rules
+├─ SQL Always On listener ............................................ ILB + floating IP
+├─ NVAs in HA ........................................................ ILB + HA ports
+├─ Internet egress for VMs behind an ILB ............................. NAT Gateway (or public LB outbound rule)
+├─ WAF, TLS offload, URL routing, multiple sites ..................... Application Gateway
+├─ Global multi-region web with CDN and WAF .......................... Front Door
+└─ DNS-based failover between regions, any protocol .................. Traffic Manager (Priority)</pre>
+<h2>9. Signals → answer</h2>
+<table>
+  <colgroup>
+    <col style='width:45.18%'>
+    <col style='width:54.82%'>
+  </colgroup>
+  <thead>
+    <tr><th>Wording</th><th>Answer</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>"DNS zone created but the domain does not resolve"</td><td>NS delegation at the registrar is missing</td></tr>
+    <tr><td>"point root domain (@) to Traffic Manager / Front Door / Public IP"</td><td><strong>A / AAAA Alias record</strong> (NEVER CNAME at <code>@</code>; for App Service Web App at <code>@</code> use standard <code>A</code> + <code>asuid</code> <code>TXT</code>, NOT Alias)</td></tr>
+    <tr><td>"CNAME and TXT with the same name"</td><td>Not allowed: CNAME cannot coexist with other types</td></tr>
+    <tr><td>"VMs register their names automatically"</td><td>Private zone with autoregistration link (one per VNet)</td></tr>
+    <tr><td>"VNet already has a registration zone"</td><td>Only one registration zone per VNet: the second one is resolution only</td></tr>
+    <tr><td>"private endpoint resolves to public IP from on-premises"</td><td>Private Resolver inbound + conditional forwarder</td></tr>
+    <tr><td>"replace the DNS forwarder VMs"</td><td>DNS Private Resolver</td></tr>
+    <tr><td>"Basic load balancer"</td><td>Retired: Standard</td></tr>
+    <tr><td>"load balancer across VMs in two VNets"</td><td>No: one VNet per backend pool</td></tr>
+    <tr><td>"VMs must be in an availability set to use the LB"</td><td>Only with Basic (retired); Standard does not require it</td></tr>
+    <tr><td>"backend shows unhealthy"</td><td>Probe: port, NSG (AzureLoadBalancer), HTTP 200</td></tr>
+    <tr><td>"requests from the same client must go to the same VM"</td><td>Session persistence Client IP</td></tr>
+    <tr><td>"connections drop after 4 minutes idle"</td><td>Raise the idle timeout (up to 100 min) or keep-alive</td></tr>
+    <tr><td>"VMs behind the internal LB cannot reach the internet"</td><td>NAT Gateway / outbound rule</td></tr>
+    <tr><td>"SSL termination and URL routing"</td><td>Application Gateway</td></tr>
+    <tr><td>"protect the web app with WAF"</td><td>Application Gateway WAF_v2 or Front Door Premium</td></tr>
+    <tr><td>"route users to the closest region"</td><td>Traffic Manager Performance (or Front Door for HTTP)</td></tr>
+    <tr><td>"failover to secondary region only when primary fails"</td><td>Traffic Manager Priority</td></tr>
+    <tr><td>"send 10 % of traffic to the new deployment"</td><td>Traffic Manager Weighted (DNS) or App Service slots</td></tr>
+  </tbody>
+</table>
+<h2>10. Mistakes to avoid</h2>
+<ol>
+  <li>Forgetting the NS delegation or placing a CNAME at the apex.</li>
+  <li>Assuming peering resolves names: a Private DNS zone or custom DNS is needed.</li>
+  <li>Linking two zones with autoregistration to the same VNet.</li>
+  <li>Choosing Load Balancer for WAF, TLS or URL routing, or Application Gateway for UDP.</li>
+  <li>Designing with Basic LB or Basic IP (retired) or mixing IP and LB SKUs.</li>
+  <li>Blocking the probe (168.63.129.16) with the NSG or probing a port where nothing listens.</li>
+  <li>Expecting a Standard ILB to provide internet egress.</li>
+  <li>Forgetting floating IP for SQL Always On or HA ports for NVAs.</li>
+</ol>
+</body></html>

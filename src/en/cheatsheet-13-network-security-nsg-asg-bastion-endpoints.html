@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html><head><meta charset='utf-8'>
+<title>Cheatsheet AZ-104 — 13 · Network security: NSG and ASG, effective rules, Bastion, service endpoints and private endpoints</title>
+<link rel='stylesheet' href='../../styles/cheatsheet.css'>
+</head><body>
+<h1>Cheatsheet AZ-104 — 13 · Network security: NSG and ASG, effective rules, Bastion, service endpoints and private endpoints</h1>
+<h2>1. Network Security Groups</h2>
+<table>
+  <colgroup>
+    <col style='width:12.52%'>
+    <col style='width:87.48%'>
+  </colgroup>
+  <thead>
+    <tr><th>Rule property</th><th>Values</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Priority</strong></td><td><strong>100-4096</strong>; evaluated from <strong>lowest to highest</strong> and the first match <strong>stops</strong> the evaluation; no two rules can have the same priority and direction</td></tr>
+    <tr><td><strong>Source / Destination</strong></td><td>Any, IP or CIDR, <strong>several IPs</strong> (augmented), <strong>service tag</strong> (VirtualNetwork, Internet, AzureLoadBalancer, AzureCloud, Storage, Storage.WestEurope, Sql, AzureKeyVault, AzureBastion, GatewayManager, AzureMonitor...) or <strong>application security group</strong></td></tr>
+    <tr><td><strong>Protocol</strong></td><td>TCP, UDP, ICMP, ESP, AH, Any</td></tr>
+    <tr><td><strong>Port</strong></td><td>Single, range or list (<code>80,443,8000-8010</code>)</td></tr>
+    <tr><td><strong>Direction</strong></td><td>Inbound / Outbound</td></tr>
+    <tr><td><strong>Action</strong></td><td>Allow / Deny</td></tr>
+  </tbody>
+</table>
+<table>
+  <colgroup>
+    <col style='width:22.01%'>
+    <col style='width:6.62%'>
+    <col style='width:71.37%'>
+  </colgroup>
+  <thead>
+    <tr><th>Default rule</th><th>Priority</th><th>What it does</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>AllowVnetInBound</td><td>65000</td><td>Allows everything coming from the <strong>VirtualNetwork</strong> tag (the VNet, <strong>peered VNets</strong> and <strong>on-prem</strong> via gateway)</td></tr>
+    <tr><td>AllowAzureLoadBalancerInBound</td><td>65001</td><td>Allows the load balancer <strong>probes</strong> (168.63.129.16)</td></tr>
+    <tr><td>DenyAllInBound</td><td>65500</td><td>Denies the rest (including <strong>internet</strong>)</td></tr>
+    <tr><td>AllowVnetOutBound</td><td>65000</td><td>Outbound to the VNet</td></tr>
+    <tr><td>AllowInternetOutBound</td><td>65001</td><td>Outbound to the <strong>internet</strong> allowed by default</td></tr>
+    <tr><td>DenyAllOutBound</td><td>65500</td><td>Denies the rest</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>They cannot be deleted, but they are <strong>overridden</strong> by lower-numbered rules. For "deny all outbound internet" → Deny rule to Internet with priority &lt; 65001 (and Allow to the required service tags).</li>
+  <li><strong>Association:</strong> one NSG to <strong>subnets</strong> and/or <strong>NICs</strong> (a subnet or NIC has only <strong>one</strong> NSG; one NSG serves many). It must be in the <strong>same region</strong> (and subscription) as the VNet. Limit <strong>2,000 rules</strong> per NSG.</li>
+  <li><strong>Evaluation</strong> with an NSG on the subnet <strong>and</strong> on the NIC: inbound → <strong>subnet first, then NIC</strong>; outbound → <strong>NIC first, then subnet</strong>. Traffic must be allowed in <strong>both</strong>. The subnet NSG also filters traffic <strong>between VMs in the same subnet</strong>.</li>
+  <li><strong>Stateful:</strong> an Inbound rule allows the replies; no Outbound rule is needed (and vice versa). Changing rules only affects <strong>new connections</strong>. LB probes and platform services (DHCP, DNS, IMDS at 168.63.129.16 / 169.254.169.254) are not blocked except with specific tags. Outbound port <strong>25</strong> blocked except on EA / MCA-E subscriptions (use an SMTP relay). <strong>ICMP</strong> is not allowed from the internet by default. Note: creation of new <strong>NSG flow logs</strong> is blocked since <strong>June 30, 2025</strong> (use <strong>VNet flow logs</strong>; full retirement Sept. 30, 2027).</li>
+</ul>
+<h2>2. Application Security Groups</h2>
+<ul>
+  <li>They group <strong>NICs</strong> by role (web, app, db) and are used as <strong>source or destination</strong> in NSG rules: "Allow TCP 1433 from asg-web to asg-db". A NIC can belong to <strong>several</strong> ASGs; all NICs in an ASG must be in the <strong>same VNet</strong>, and if a rule uses two ASGs, both in the same VNet. They allow stable rules even when IPs change or VMs are added.</li>
+</ul>
+<h2>3. Interpreting effective rules (what shows up with tables)</h2>
+<table>
+  <colgroup>
+    <col style='width:33.81%'>
+    <col style='width:24.03%'>
+    <col style='width:42.16%'>
+  </colgroup>
+  <thead>
+    <tr><th>Scenario</th><th>Result</th><th>Why</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>NIC NSG allows RDP from the internet; subnet NSG has no rule</td><td><strong>Blocked</strong></td><td>DenyAllInBound wins on the subnet; both are needed</td></tr>
+    <tr><td>Subnet NSG allows RDP; the NIC has no NSG</td><td>Allowed</td><td>Only the subnet one is evaluated</td></tr>
+    <tr><td>Rule 100 Allow 3389 from Any; rule 110 Deny 3389 from Any</td><td><strong>Allowed</strong></td><td>The lower number wins</td></tr>
+    <tr><td>Rule 100 Deny 3389 from Internet; rule 200 Allow 3389 from 203.0.113.0/24</td><td>Blocked for everyone</td><td>100 matches first (Internet includes that IP): swap the priorities</td></tr>
+    <tr><td>VM1 and VM2 in different subnets of the same VNet, no custom rules</td><td>They see each other</td><td>AllowVnetInBound</td></tr>
+    <tr><td>LB backend marked unhealthy after a new NSG</td><td>AzureLoadBalancer / 168.63.129.16 was blocked</td><td>Add Allow from the AzureLoadBalancer tag to the probe port</td></tr>
+    <tr><td>Deny Any → Internet outbound rule with priority 100</td><td>VMs do not update and cannot reach Storage</td><td>Add Allow to the tags (Storage, AzureMonitor...) with a lower priority number, or service endpoints</td></tr>
+    <tr><td>VM in a peered VNet cannot get in</td><td>NSG with source limited to the local subnet</td><td>VirtualNetwork includes peered VNets; review custom rules</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>Effective security rules</strong> (NIC → Networking) shows the sum of subnet + NIC; <strong>IP flow verify</strong> tells which rule allows or denies a specific flow; <strong>NSG diagnostics</strong> evaluates all NSGs in the path (cheatsheet 12). <strong>Flow logs</strong> (VNet flow logs; new NSG flow logs blocked since June 30, 2025, retiring Sept. 30, 2027) record accepted / denied per rule.</li>
+</ul>
+<h2>4. Azure Bastion</h2>
+<table>
+  <colgroup>
+    <col style='width:15.83%'>
+    <col style='width:84.17%'>
+  </colgroup>
+  <thead>
+    <tr><th>Aspect</th><th>Detail</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>What it is</td><td>RDP / SSH to VMs <strong>through the portal (HTML5, port 443)</strong> or with a native client, with no <strong>public IP</strong> on the VMs and without opening 3389 / 22 to the internet</td></tr>
+    <tr><td>Requirements</td><td><strong><code>AzureBastionSubnet</code></strong> (<strong>/26 or larger</strong>) in the VNet + <strong>Standard static</strong> public IP in the <strong>same region and subscription (can be in different Resource Groups)</strong>; reaches VMs in the VNet and in <strong>peered VNets</strong> (one Bastion in the hub); target VMs need an NSG rule allowing 3389 / 22 from the Bastion subnet (covered by <code>VirtualNetwork</code>)</td></tr>
+    <tr><td>NSG on AzureBastionSubnet</td><td>Inbound: 443 from <strong>Internet</strong>, 443 from <strong>GatewayManager</strong>, 443 from <strong>AzureLoadBalancer</strong>, 8080 and 5701 from VirtualNetwork · Outbound: 3389 and 22 to VirtualNetwork, 443 to <strong>AzureCloud</strong>, 8080 and 5701 to VirtualNetwork, 80 to Internet</td></tr>
+    <tr><td><strong>Developer</strong></td><td>Free, needs <strong>no dedicated subnet and no public IP</strong>, supports <strong>NO VNet peering</strong>, one connection at a time, portal only; for dev/test</td></tr>
+    <tr><td><strong>Basic</strong></td><td>2 fixed instances; portal RDP/SSH; peered VNets; Kerberos</td></tr>
+    <tr><td><strong>Standard</strong></td><td><strong>Host scaling</strong> (2-50 instances), <strong>file transfer</strong>, custom ports; optional features (<strong>must be enabled</strong> in Bastion config): <strong>native client</strong> (<code>az network bastion rdp|ssh|tunnel</code>), <strong>shareable links</strong>, <strong>IP-based connection</strong> (on-prem via VPN/ER)</td></tr>
+    <tr><td><strong>Premium</strong></td><td>Plus <strong>session recording</strong> and <strong>private-only</strong> deployment (needs <strong>no public IP</strong>)</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>"Users must connect with their own RDP client through Bastion" → Standard. "Record RDP sessions for audit" → Premium. "Bastion deployment fails on /27" → the subnet must be /26.</li>
+</ul>
+<h2>5. Service endpoints vs private endpoints</h2>
+<table>
+  <colgroup>
+    <col style='width:9.5%'>
+    <col style='width:54.68%'>
+    <col style='width:35.83%'>
+  </colgroup>
+  <thead>
+    <tr><th></th><th>Service endpoint</th><th>Private endpoint (Private Link)</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>What it does</td><td>Extends the <strong>subnet identity</strong> to the service; traffic leaves with a <strong>private</strong> source IP over the backbone toward the service's <strong>public endpoint</strong></td><td>Creates a <strong>NIC with a private IP</strong> from your subnet that represents the resource (blob, sqlServer, vault, sites...); the service becomes reachable as if it were in the VNet</td></tr>
+    <tr><td>Configured on</td><td>The <strong>subnet</strong> (<code>Microsoft.Storage</code>, <code>Microsoft.Sql</code>, <code>Microsoft.KeyVault</code>, <code>Microsoft.Web</code>, <code>Microsoft.ServiceBus</code>, <code>Microsoft.EventHub</code>, <code>Microsoft.AzureCosmosDB</code>, <code>Microsoft.ContainerRegistry</code>...) + <strong>VNet rule</strong> in the resource firewall</td><td>The <strong>resource</strong> (sub-resource) + subnet where the NIC lives + <strong>private DNS zone</strong> <code>privatelink.&lt;service&gt;</code></td></tr>
+    <tr><td>DNS</td><td>Unchanged (resolves to the public IP)</td><td>Must resolve to the <strong>private IP</strong>: <code>privatelink.*</code> zone linked to the VNets (and forwarding from on-prem with <strong>DNS Private Resolver</strong>)</td></tr>
+    <tr><td>From on-prem</td><td><strong>No</strong> (on-prem traffic arrives with NAT public IPs → IP rule)</td><td><strong>Yes</strong>, via VPN / ExpressRoute</td></tr>
+    <tr><td>From peered VNets</td><td>Each subnet enables its own endpoint</td><td>Yes (the peering reaches the private IP; link the DNS zone to that VNet)</td></tr>
+    <tr><td>Public endpoint</td><td>Still exists (restricted with the firewall)</td><td>Remains <strong>ENABLED by default</strong> when creating a Private Endpoint — must explicitly set <strong><code>Public network access = Disabled</code></strong> on the PaaS resource</td></tr>
+    <tr><td>Cost</td><td>Free</td><td>Per hour and per GB</td></tr>
+    <tr><td>Granularity</td><td>Whole account / server; <strong>endpoint policies</strong> (Storage) to limit to specific accounts</td><td>A specific resource and sub-resource; automatic or manual approval</td></tr>
+    <tr><td>When</td><td>Quick and cheap for "only from my VNet"</td><td>"No public endpoint", "from on-premises", "private IP", "zero trust"</td></tr>
+  </tbody>
+</table>
+<table>
+  <colgroup>
+    <col style='width:22.16%'>
+    <col style='width:77.84%'>
+  </colgroup>
+  <thead>
+    <tr><th>Service</th><th>Private zone</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Blob / File / Queue / Table / DFS / Web (static)</td><td><code>privatelink.blob.core.windows.net</code> · <code>privatelink.file.core.windows.net</code> · <code>privatelink.queue...</code> · <code>privatelink.table...</code> · <code>privatelink.dfs...</code> · <code>privatelink.web...</code></td></tr>
+    <tr><td>Azure SQL Database</td><td><code>privatelink.database.windows.net</code></td></tr>
+    <tr><td>Key Vault</td><td><code>privatelink.vaultcore.azure.net</code></td></tr>
+    <tr><td>App Service</td><td><code>privatelink.azurewebsites.net</code></td></tr>
+    <tr><td>Container Registry</td><td><code>privatelink.azurecr.io</code></td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>When a service endpoint is enabled, existing connections are dropped and the public IP rules for that subnet stop working (it now arrives with a private IP). For <strong>Azure SQL</strong> the endpoint only works in the <strong>same region</strong>; Storage has <code>Microsoft.Storage.Global</code> for other regions.</li>
+  <li>Private endpoint and NSG: creating a Private Endpoint leaves <strong><code>Public network access</code> enabled by default</strong> on the PaaS resource (disable it explicitly), and subnet <strong><code>PrivateEndpointNetworkPolicies</code> defaults to <code>Disabled</code></strong> (so subnet NSGs / UDRs do <strong>not</strong> filter traffic to the Private Endpoint NIC unless explicitly enabled on the subnet). To expose <strong>your own</strong> service behind a Standard ILB to other tenants → <strong>Private Link service</strong>.</li>
+</ul>
+<h2>6. Other layers</h2>
+<table>
+  <colgroup>
+    <col style='width:16.83%'>
+    <col style='width:56.12%'>
+    <col style='width:27.05%'>
+  </colgroup>
+  <thead>
+    <tr><th>Service</th><th>Purpose</th><th>Versus NSG</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Azure Firewall</strong></td><td>Managed, stateful firewall centralized in the hub (<code>AzureFirewallSubnet</code> /26): <strong>network</strong> rules, <strong>application rules by FQDN</strong>, <strong>DNAT</strong>, threat intelligence, Premium with IDPS and TLS inspection; <strong>Firewall Policy</strong> and Firewall Manager</td><td>NSG filters by IP / port on subnet or NIC; Firewall inspects and centralizes (all traffic arrives via <strong>UDR</strong>)</td></tr>
+    <tr><td><strong>DDoS Protection</strong></td><td>Network Protection (whole VNet) or IP Protection (per public IP); automatic mitigation</td><td>—</td></tr>
+    <tr><td><strong>Just-in-time VM access</strong> (Defender for Cloud)</td><td>Opens 3389 / 22 <strong>only on request</strong> and for a limited time, creating a temporary NSG rule</td><td>"reduce exposure of management ports"</td></tr>
+    <tr><td><strong>Virtual Network Manager: security admin rules</strong></td><td>Global rules evaluated <strong>before</strong> NSGs (Allow, Always allow, Deny)</td><td>Central governance</td></tr>
+    <tr><td><strong>Web Application Firewall</strong></td><td>On Application Gateway / Front Door (layer 7, OWASP)</td><td>Cheatsheet 14</td></tr>
+  </tbody>
+</table>
+<h2>7. Commands that show up</h2>
+<table>
+  <colgroup>
+    <col style='width:7.48%'>
+    <col style='width:48.2%'>
+    <col style='width:44.32%'>
+  </colgroup>
+  <thead>
+    <tr><th>Task</th><th>PowerShell (Az.Network)</th><th>Azure CLI</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Create NSG and rule</td><td><code>$r = New-AzNetworkSecurityRuleConfig -Name AllowRDP -Priority 100 - Direction Inbound -Access Allow -Protocol Tcp -SourceAddressPrefix 203.0.113.0/24 -SourcePortRange * -DestinationAddressPrefix * - DestinationPortRange 3389; New-AzNetworkSecurityGroup -Name nsg1 - ResourceGroupName RG1 -Location westeurope -SecurityRules $r</code></td><td><code>az network nsg create -g RG1 -n nsg1</code> · <code>az network nsg rule create -g RG1 --nsg-name nsg1 -n AllowRDP --priority 100 --direction Inbound --access Allow --protocol Tcp --source-address-prefixes 203.0.113.0/24 --destination-port-ranges 3389</code></td></tr>
+    <tr><td>Rule with tag or ASG</td><td><code>-SourceAddressPrefix AzureLoadBalancer</code> · <code>- SourceApplicationSecurityGroupId &lt;asg-web&gt; - DestinationApplicationSecurityGroupId &lt;asg-db&gt;</code></td><td><code>--source-address-prefixes AzureLoadBalancer</code> · <code>--source-asgs asg-web --destination-asgs asg-db</code></td></tr>
+    <tr><td>Modify / list rules</td><td><code>$nsg = Get-AzNetworkSecurityGroup -Name nsg1 -ResourceGroupName RG1; Set-AzNetworkSecurityRuleConfig -NetworkSecurityGroup $nsg - Name AllowRDP -Access Deny ...; Set-AzNetworkSecurityGroup - NetworkSecurityGroup $nsg</code> · <code>Get-AzNetworkSecurityRuleConfig -NetworkSecurityGroup $nsg -DefaultRules</code></td><td><code>az network nsg rule update -g RG1 --nsg-name nsg1 -n AllowRDP --access Deny</code> · <code>az network nsg rule list -g RG1 --nsg-name nsg1 --include-default -o table</code></td></tr>
+    <tr><td>Associate</td><td>Subnet: <code>Set-AzVirtualNetworkSubnetConfig ... -NetworkSecurityGroup $nsg; Set-AzVirtualNetwork</code> · NIC: <code>$nic.NetworkSecurityGroup = $nsg; Set-AzNetworkInterface</code></td><td><code>az network vnet subnet update -g RG1 --vnet-name vnet1 -n sub1 --network-security-group nsg1</code> · <code>az network nic update -g RG1 -n nic1 --network-security-group nsg1</code> · remove: <code>--network-security-group ""</code></td></tr>
+    <tr><td>ASG</td><td><code>New-AzApplicationSecurityGroup -Name asg-web -ResourceGroupName RG1 -Location westeurope</code> · on the NIC: <code>$nic.IpConfigurations[0].ApplicationSecurityGroups = @($asg); Set-AzNetworkInterface</code></td><td><code>az network asg create -g RG1 -n asg-web</code> · <code>az network nic ip-config update -g RG1 --nic-name nic1 -n ipconfig1 --application-security-groups asg-web</code></td></tr>
+    <tr><td>Effective rules</td><td><code>Get-AzEffectiveNetworkSecurityGroup -NetworkInterfaceName nic1 - ResourceGroupName RG1</code></td><td><code>az network nic list-effective-nsg -g RG1 -n nic1</code></td></tr>
+    <tr><td>Bastion</td><td><code>New-AzBastion -ResourceGroupName RG1 -Name bas1 - PublicIpAddressRgName RG1 -PublicIpAddressName pip-bas - VirtualNetworkRgName RG1 -VirtualNetworkName vnet1 -Sku Standard - ScaleUnit 4</code></td><td><code>az network vnet subnet create -g RG1 --vnet-name vnet1 -n AzureBastionSubnet --address-prefixes 10.0.255.0/26</code> · <code>az network bastion create -g RG1 -n bas1 --vnet-name vnet1 --public-ip-address pip-bas --sku Standard --scale-units 4 --enable-tunneling true</code></td></tr>
+    <tr><td>Service endpoint</td><td><code>Set-AzVirtualNetworkSubnetConfig ... -ServiceEndpoint Microsoft.Storage,Microsoft.Sql; Set-AzVirtualNetwork</code> + <code>Add-AzStorageAccountNetworkRule -VirtualNetworkResourceId &lt;subnet id&gt;</code></td><td><code>az network vnet subnet update -g RG1 --vnet-name vnet1 -n sub1 --service-endpoints Microsoft.Storage Microsoft.Sql</code> + <code>az storage account network-rule add -g RG1 --account-name st1 --vnet-name vnet1 --subnet sub1</code></td></tr>
+    <tr><td>Private endpoint</td><td><code>New-AzPrivateEndpoint -Name pe-st1 -ResourceGroupName RG1 -Location westeurope -Subnet $subnet -PrivateLinkServiceConnection (New-AzPrivateLinkServiceConnection -Name c1 -PrivateLinkServiceId &lt;st id&gt; -GroupId blob)</code> + <code>New-AzPrivateDnsZone -Name privatelink.blob.core.windows.net</code> + <code>New-AzPrivateDnsVirtualNetworkLink</code> + <code>New-AzPrivateDnsZoneGroup</code></td><td><code>az network private-endpoint create -g RG1 -n pe-st1 --vnet-name vnet1 --subnet sub1 --private-connection-resource-id &lt;st id&gt; --group-id blob --connection-name c1</code> · <code>az network private-dns zone create -g RG1 -n privatelink.blob.core.windows.net</code> · <code>az network private-dns link vnet create -g RG1 -z privatelink.blob.core.windows.net -n link1 -v vnet1 -e false</code> · <code>az network private-endpoint dns-zone-group create -g RG1 --endpoint-name pe-st1 -n zg --private-dns-zone privatelink.blob.core.windows.net --zone-name blob</code></td></tr>
+  </tbody>
+</table>
+<h2>8. Decision tree</h2>
+<pre>What does the wording ask for?
+├─ Filter by IP / port on a subnet or NIC ............................ NSG (remember subnet and NIC must both allow)
+├─ Rules by server role without IPs .................................. Application security groups
+├─ Find out which rule blocks a flow ................................. IP flow verify / NSG diagnostics
+├─ RDP / SSH without public IP or VPN ................................ Azure Bastion (native client, files → Standard)
+├─ Open RDP only on request and for a while .......................... Just-in-time VM access
+├─ PaaS reachable only from my VNet, free, quick ..................... Service endpoint + VNet rule
+├─ PaaS with no public endpoint, access from on-prem ................. Private endpoint + privatelink zone + DNS
+├─ PaaS reachable from a peered VNet by private IP ................... Private endpoint + link the zone to that VNet
+├─ FQDN filtering, inspection, centralized DNAT ...................... Azure Firewall (hub + UDR)
+├─ Protect public IPs from DDoS ...................................... DDoS Network / IP Protection
+├─ Expose my service to another tenant by private IP ................. Private Link service (Standard ILB)
+└─ See denied traffic ................................................ VNet flow logs + Traffic analytics</pre>
+<h2>9. Signals → answer</h2>
+<table>
+  <colgroup>
+    <col style='width:39.86%'>
+    <col style='width:60.14%'>
+  </colgroup>
+  <thead>
+    <tr><th>Wording</th><th>Answer</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>"RDP allowed on the NIC NSG but still blocked"</td><td>The subnet NSG denies it: allow on both</td></tr>
+    <tr><td>"rule 100 allows, rule 200 denies"</td><td>100 wins (lower number)</td></tr>
+    <tr><td>"allow web tier to reach database tier on 1433, servers change often"</td><td>ASGs + NSG rule</td></tr>
+    <tr><td>"load balancer backend unhealthy after adding NSG"</td><td>Allow AzureLoadBalancer (168.63.129.16) to the probe port</td></tr>
+    <tr><td>"block all outbound internet but allow Azure Storage"</td><td>Deny Internet + Allow service tag Storage with a lower priority number (or service endpoint)</td></tr>
+    <tr><td>"VMs in peered VNet blocked"</td><td>VirtualNetwork covers the peering; review custom rules</td></tr>
+    <tr><td>"NSG can be applied to a VNet"</td><td>False: subnet or NIC only</td></tr>
+    <tr><td>"RDP without public IP from the portal"</td><td>Bastion</td></tr>
+    <tr><td>"Bastion needs native RDP client / file copy / shareable link"</td><td>Standard</td></tr>
+    <tr><td>"session recording"</td><td>Premium</td></tr>
+    <tr><td>"AzureBastionSubnet /27 error"</td><td>Minimum /26</td></tr>
+    <tr><td>"storage only from subnet, no cost"</td><td>Service endpoint Microsoft.Storage + VNet rule</td></tr>
+    <tr><td>"storage not reachable from on-premises after service endpoint"</td><td>Expected: add the on-prem NAT public IP or use a private endpoint</td></tr>
+    <tr><td>"SQL private endpoint resolves to public IP"</td><td>Missing <code>privatelink.database.windows.net</code> zone linked to the VNet (or custom DNS without forwarding)</td></tr>
+    <tr><td>"private endpoint from on-premises"</td><td>VPN / ExpressRoute + DNS Private Resolver inbound (or forwarder)</td></tr>
+    <tr><td>"disable public access to the storage account"</td><td>Public network access Disabled + private endpoint</td></tr>
+    <tr><td>"inspect outbound traffic by FQDN"</td><td>Azure Firewall (application rules)</td></tr>
+    <tr><td>"management ports exposed", "reduce attack surface"</td><td>JIT VM access</td></tr>
+  </tbody>
+</table>
+<h2>10. Mistakes to avoid</h2>
+<ol>
+  <li>Forgetting that between the subnet NSG and the NIC NSG, a deny from either one wins.</li>
+  <li>Giving the Deny rule a lower number than the specific Allow (or the reverse) without thinking about the order.</li>
+  <li>Blocking 168.63.129.16 / AzureLoadBalancer and breaking probes, DHCP or DNS.</li>
+  <li>Associating an NSG to a VNet (not possible) or from another region.</li>
+  <li>Creating the Bastion subnet with another name or with /27.</li>
+  <li>Expecting a service endpoint to work from on-prem or to change DNS.</li>
+  <li>Creating the private endpoint without the private DNS zone linked to every VNet that uses it.</li>
+  <li>Choosing NSG when the ask is FQDN filtering or centralized inspection (Azure Firewall).</li>
+</ol>
+</body></html>

@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html><head><meta charset='utf-8'>
+<title>Cheatsheet AZ-104 — 11 · App Service: planes, escalado, slots, dominios, TLS, backup y redes</title>
+<link rel='stylesheet' href='../../styles/cheatsheet.css'>
+</head><body>
+<h1>Cheatsheet AZ-104 — 11 · App Service: planes, escalado, slots, dominios, TLS, backup y redes</h1>
+<h2>1. App Service plan: tiers y qué desbloquea cada uno</h2>
+<table>
+  <colgroup>
+    <col style='width:16.4%'>
+    <col style='width:10.36%'>
+    <col style='width:4.75%'>
+    <col style='width:51.65%'>
+    <col style='width:16.83%'>
+  </colgroup>
+  <thead>
+    <tr><th>Tier</th><th>Instancias máx.</th><th>Slots</th><th>Qué aporta</th><th>Señal</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Free</strong> (F1)</td><td>1 (compartida)</td><td>0</td><td>60 min CPU/día, 1 GB; sin dominio propio ni SLA</td><td>"test at no cost"</td></tr>
+    <tr><td><strong>Shared</strong> (D1, solo Windows)</td><td>1 (compartida)</td><td>0</td><td>Dominio personalizado; sin TLS propio; cuota de CPU</td><td>Raro</td></tr>
+    <tr><td><strong>Basic</strong> (B1-B3)</td><td><strong>3</strong></td><td>0</td><td>Cómputo dedicado, <strong>dominio + solo SNI SSL</strong>, <strong>Always On</strong>, escalado <strong>manual</strong>, <strong>VNet integration</strong>, <strong>private endpoint</strong>, hybrid connections, backups automáticos y custom (solo slot de producción)</td><td>"custom domain, minimal cost"</td></tr>
+    <tr><td><strong>Standard</strong> (S1-S3)</td><td><strong>10</strong></td><td><strong>5</strong></td><td><strong>Autoscale</strong>, <strong>deployment slots</strong>, <strong>IP-based SSL</strong> (1 incluido), Traffic Manager</td><td>"staging slot", "autoscale"</td></tr>
+    <tr><td><strong>Premium v2 / v3 / v4</strong> (P0v3-P5mv3, Pv4...)</td><td><strong>30</strong></td><td><strong>20</strong></td><td>Más potencia, <strong>zone redundancy</strong>, automatic scaling, más slots</td><td>"99.99 %", "zone redundant", "faster"</td></tr>
+    <tr><td><strong>Isolated v2</strong> (I1v2-I6v2)</td><td><strong>100</strong></td><td>20</td><td><strong>App Service Environment v3</strong>: red aislada dentro de tu VNet, escala máxima</td><td>"fully isolated", "no shared infrastructure"</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>El plan fija <strong>SO (Windows / Linux), región, tier, tamaño e instancias</strong>; todas las apps del plan comparten las instancias y escalan juntas (per-app scaling opcional). Para <strong>aislar</strong> una app pesada o escalarla aparte → <strong>plan nuevo</strong>. Una app solo se mueve a un plan de la <strong>misma región, RG y SO</strong>.</li>
+  <li><strong>Scale up</strong> = cambiar tier (más CPU / RAM / funciones; el plan entero). <strong>Scale out</strong> = más instancias (manual o autoscale). Autoscale de App Service = el de Azure Monitor (cheatsheet 09): reglas por <strong>CPU %, memoria %, HTTP queue length, Data In/Out</strong> o métrica de otro recurso, perfiles por horario, cooldown. <strong>Automatic scaling</strong> (Premium v2+): la plataforma escala por app con "maximum burst" y "always ready instances", sin reglas.</li>
+  <li>Dominio por defecto: <code>https://&lt;app&gt;.azurewebsites.net</code> (las apps nuevas llevan un sufijo único <code>&lt;app&gt;-&lt;hash&gt;. &lt;region&gt;-01.azurewebsites.net</code>). Nombre global único.</li>
+</ul>
+<h2>2. Deployment slots</h2>
+<table>
+  <colgroup>
+    <col style='width:15.68%'>
+    <col style='width:84.32%'>
+  </colgroup>
+  <thead>
+    <tr><th>Concepto</th><th>Detalle</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Qué es</td><td>Una app viva con su propio hostname (<code>&lt;app&gt;-&lt;slot&gt;.azurewebsites.net</code>) en el <strong>mismo plan</strong>; Standard <strong>5</strong>, Premium / Isolated <strong>20</strong>; sin coste extra</td></tr>
+    <tr><td><strong>Swap</strong></td><td>Intercambia <strong>contenido y configuración</strong> con producción <strong>sin downtime</strong> (warm-up previo); <strong>rollback</strong> = volver a hacer swap. Normalmente con <strong>producción como destino</strong> (se pueden intercambiar dos slots cualesquiera)</td></tr>
+    <tr><td><strong>Swap with preview</strong></td><td>Dos fases: aplica a staging la configuración de producción para validar y luego completa (o cancela)</td></tr>
+    <tr><td><strong>Auto swap</strong></td><td>Cada despliegue al slot se intercambia solo (CI/CD); <strong>no en Linux</strong> ni contenedores</td></tr>
+    <tr><td><strong>Traffic routing</strong></td><td>% de tráfico de producción enviado a un slot (canary, A/B); cookie <code>x-ms-routing-name</code>; <code>?x-ms-routing-name=staging</code> para opt-in manual</td></tr>
+    <tr><td><strong>Se intercambian</strong></td><td>Framework y versión, 32/64 bits, WebSockets, <strong>app settings y connection strings</strong> (salvo sticky), handler mappings, certificados públicos, WebJobs content, hybrid connections, service endpoints, <strong>Azure CDN</strong>, path mappings</td></tr>
+    <tr><td><strong>No se intercambian</strong> (slot-specific)</td><td><strong>Custom domains</strong>, certificados privados y TLS bindings, <strong>scale settings</strong>, publishing endpoints, WebJobs schedulers, <strong>IP restrictions</strong>, Always On, diagnostic logs, CORS, HTTPS only / TLS version, <strong>managed identities</strong>, <strong>VNet integration</strong>, settings marcados "Deployment slot setting", <strong>settings terminados en <code>_EXTENSION_VERSION</code></strong></td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>"Connection string must point to the test DB in staging and prod DB in production" → marcar la setting como <strong>Deployment slot setting</strong> (sticky). "Validate with the production settings before going live" → swap with preview. "Send 10 % of users to the new version" → traffic %.</li>
+</ul>
+<h2>3. Dominios y certificados</h2>
+<table>
+  <colgroup>
+    <col style='width:12.23%'>
+    <col style='width:62.01%'>
+    <col style='width:25.76%'>
+  </colgroup>
+  <thead>
+    <tr><th>Tarea</th><th>Cómo</th><th>Detalle</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Dominio personalizado</strong></td><td>Custom domains → Add: validar propiedad con <strong>TXT</strong> <code>asuid.&lt;dominio&gt;</code> = Custom Domain Verification ID, y <strong>CNAME</strong> <code>www</code> → <code>&lt;app&gt;.azurewebsites.net</code> (subdominio) o <strong>A</strong> record a la IP de entrada + TXT (raíz)</td><td>Tier Basic o superior para HTTPS; se añade en <strong>cada slot</strong> (no se intercambia); también para Traffic Manager (CNAME al perfil)</td></tr>
+    <tr><td><strong>App Service domain</strong></td><td>Comprar un dominio desde el portal (gestionado en Azure DNS)</td><td>"purchase a domain in Azure"</td></tr>
+    <tr><td><strong>Certificados</strong></td><td><strong>App Service managed certificate</strong> (Basic+, gratis, renovación automática, <strong>dominio raíz/apex y subdominios</strong>, <strong>solo SNI SSL</strong>, exige acceso público — sin wildcard, no exportable) · <strong>App Service certificate</strong> (comprado, guardado en Key Vault, wildcard sí) · <strong>Importar desde Key Vault</strong> (dar acceso al principal "Microsoft Azure App Service") · <strong>Subir PFX</strong> · certificado público (.cer) para que la app confíe en otros</td><td>Importar de Key Vault = renovación centralizada</td></tr>
+    <tr><td><strong>Binding TLS</strong></td><td><strong>SNI SSL</strong> (Basic+, gratis, varios certificados por IP; lo habitual) o <strong>IP-based SSL</strong> (<strong>Standard+</strong>, 1 incluido, coste extra a partir del 2.º; IP dedicada para clientes sin SNI; <strong>incompatible con Private Endpoint</strong>)</td><td>"dedicated IP address for TLS" → IP-based (Standard+)</td></tr>
+    <tr><td><strong>Protocolos</strong></td><td><strong>HTTPS Only</strong>, mínima versión <strong>TLS 1.2</strong> (1.3 disponible), certificados de cliente (mTLS)</td><td>"redirect HTTP to HTTPS" → HTTPS Only</td></tr>
+  </tbody>
+</table>
+<h2>4. Backup y restauración</h2>
+<table>
+  <colgroup>
+    <col style='width:9.64%'>
+    <col style='width:14.24%'>
+    <col style='width:30.07%'>
+    <col style='width:46.04%'>
+  </colgroup>
+  <thead>
+    <tr><th>Tipo</th><th>Tier</th><th>Qué incluye</th><th>Detalles</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Automatic backups</strong></td><td>Basic, Standard, Premium, Isolated</td><td>Contenido y configuración, hasta <strong>30 GB</strong></td><td><strong>Cada hora</strong>, retención <strong>30 días</strong>, sin configurar ni storage account; no se descargan; restaurar sobre la app, a otra app o a un slot</td></tr>
+    <tr><td><strong>Custom backups</strong></td><td>Basic (solo producción), Standard, Premium, Isolated</td><td>Contenido + configuración hasta <strong>10 GB</strong>; la <strong>base de datos vinculada</strong> ya no se puede añadir a configuraciones nuevas (las existentes siguen hasta el 31/3/2028)</td><td>Necesita <strong>storage account</strong> (SAS) y contenedor; <strong>bajo demanda o programado</strong> (mín. cada 2 h, 12 al día); retención 0-30 días o indefinida; <strong>partial backups</strong> con <code>_backup.filter</code>; storage con firewall exige <strong>Regional VNet Integration + enrutamiento de backup por VNet</strong> (<code>WEBSITE_BACKUP_RESTORE_USE_VNET</code>; <strong>sin BD vinculada por VNet</strong>); para la base de datos, usar su <strong>backup nativo</strong></td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Restaurar <strong>detiene</strong> la app durante el proceso → restaurar primero a un <strong>slot</strong> y hacer swap. "Backup must include the database" → backup nativo de la base de datos (Azure SQL, flexible server), no el custom backup. "Backup fails: content exceeds 10 GB" → excluir carpetas con <code>_backup.filter</code> o mover ficheros a Storage.</li>
+</ul>
+<h2>5. Redes</h2>
+<table>
+  <colgroup>
+    <col style='width:7.77%'>
+    <col style='width:13.24%'>
+    <col style='width:72.23%'>
+    <col style='width:6.76%'>
+  </colgroup>
+  <thead>
+    <tr><th>Dirección</th><th>Función</th><th>Qué hace</th><th>Tier</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Entrada</td><td><strong>Access restrictions</strong></td><td>Lista de reglas allow / deny por <strong>IP</strong>, <strong>service tag</strong> o <strong>subred (service endpoint Microsoft.Web)</strong> con prioridad; al crear la primera, el resto queda denegado; también para el sitio <strong>SCM</strong></td><td>Todos</td></tr>
+    <tr><td>Entrada</td><td><strong>Private endpoint</strong></td><td>IP privada en tu VNet; combinado con "public network access disabled" la app deja de ser accesible desde internet; DNS <code>privatelink.azurewebsites.net</code></td><td>Basic+</td></tr>
+    <tr><td>Entrada</td><td><strong>App Service Environment v3</strong></td><td>Toda la infraestructura dentro de tu VNet (ILB o externo)</td><td>Isolated v2</td></tr>
+    <tr><td>Salida</td><td><strong>VNet integration</strong> (regional)</td><td>Se configura <strong>por app/slot</strong> mediante una subred <strong>delegada</strong> a <code>Microsoft.Web/serverFarms</code> (/26 recomendado; <strong>1 IP por instancia del plan</strong>; máx. <strong>2 subredes integradas por plan</strong> entre sus apps); <strong>Route All</strong> activado por defecto; llega a VMs, bases de datos con private endpoint y on-prem por VPN / ER; NAT Gateway para IP de salida fija</td><td>Basic+</td></tr>
+    <tr><td>Salida</td><td><strong>Hybrid Connections</strong></td><td>TCP a un host:puerto on-prem vía Relay, sin VPN, con el Hybrid Connection Manager instalado allí</td><td>Basic+</td></tr>
+    <tr><td>Salida</td><td><strong>Outbound IPs</strong></td><td>Lista en Properties (cambian al cambiar de tier); <strong>Premium v4 (<code>Pv4</code>)</strong> tiene IPs de salida <strong>dinámicas</strong> → exige <strong>VNet Integration + NAT Gateway</strong> para una IP de salida estática</td><td>Todos</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>"App must reach a SQL server on-premises without a VPN" → Hybrid Connections. "App must call a database with private endpoint" → VNet integration. "Only the corporate IP range can reach the app" → access restrictions. "App must not be reachable from the internet at all" → private endpoint + public access disabled (o ASE).</li>
+</ul>
+<h2>6. Configuración, despliegue y monitorización</h2>
+<table>
+  <colgroup>
+    <col style='width:16.4%'>
+    <col style='width:83.6%'>
+  </colgroup>
+  <thead>
+    <tr><th>Área</th><th>Qué cae</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>App settings / connection strings</strong></td><td>Variables de entorno cifradas en reposo; sticky por slot; referencias a Key Vault <code>@Microsoft.KeyVault(SecretUri=...)</code> con managed identity</td></tr>
+    <tr><td><strong>General settings</strong></td><td>Stack y versión, 32/64 bits, <strong>Always On</strong> (evita que la app se descargue por inactividad; Basic+; necesario para WebJobs continuos), <strong>ARR affinity</strong> (sesiones pegajosas; desactivar en apps stateless), HTTP 2.0, WebSockets, FTP state (FTPS only / disabled), basic auth de publicación</td></tr>
+    <tr><td><strong>Path mappings (BYOS)</strong></td><td>Directorios virtuales; montar storage como ruta: <strong>Azure Files</strong> es <strong>lectura/escritura en Windows y Linux</strong>, mientras que <strong>Azure Blob Storage es estrictamente solo lectura y solo Linux</strong></td></tr>
+    <tr><td><strong>Authentication (Easy Auth)</strong></td><td>Login gestionado con Entra ID, Microsoft, Google, Facebook, Apple, OpenID Connect sin código; "require authentication"</td></tr>
+    <tr><td><strong>Managed identity</strong></td><td>System o user-assigned para Key Vault, Storage, SQL, ACR</td></tr>
+    <tr><td><strong>Deployment Center</strong></td><td>GitHub Actions, Azure Repos, Bitbucket, <strong>Local Git</strong>, FTPS, <strong>ZIP deploy</strong> (<code>az webapp deploy --src-path app.zip</code>), <code>az webapp up</code>, contenedor desde ACR / Docker Hub (single o Compose), <strong>Run From Package</strong> (<code>WEBSITE_RUN_FROM_PACKAGE=1</code>)</td></tr>
+    <tr><td><strong>Logs</strong></td><td>App Service logs: application logging (Filesystem 12 h / Blob), web server logging, detailed errors, failed request tracing, deployment logs; <strong>Log stream</strong>; <strong>Kudu</strong> (<code>&lt;app&gt;.scm.azurewebsites.net</code>: consola, procesos, ficheros); diagnostic settings a Log Analytics; <strong>Application Insights</strong></td></tr>
+    <tr><td><strong>Health check</strong></td><td>Ruta que la plataforma sondea; instancias no saludables se sacan del balanceo (≥ 2 instancias) y se reemplazan</td></tr>
+    <tr><td><strong>Diagnose and solve problems</strong></td><td>Detectores automáticos de CPU, memoria, 5xx, lentitud</td></tr>
+  </tbody>
+</table>
+<h2>7. Comandos que caen</h2>
+<table>
+  <colgroup>
+    <col style='width:7.91%'>
+    <col style='width:46.33%'>
+    <col style='width:45.76%'>
+  </colgroup>
+  <thead>
+    <tr><th>Tarea</th><th>Azure CLI</th><th>PowerShell (Az.Websites)</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Plan y app</td><td><code>az appservice plan create -n plan1 -g RG1 --sku S1 --is-linux</code> · <code>az webapp create -n app1 -g RG1 --plan plan1 --runtime "DOTNETCORE:8.0"</code> (<code>az webapp list-runtimes</code>)</td><td><code>New-AzAppServicePlan -Name plan1 -ResourceGroupName RG1 - Location westeurope -Tier Standard -NumberofWorkers 2 - WorkerSize Small</code> · <code>New-AzWebApp -Name app1 -ResourceGroupName RG1 -AppServicePlan plan1</code></td></tr>
+    <tr><td>Escalar</td><td><code>az appservice plan update -n plan1 -g RG1 --sku P1V3 --number-of-workers 3</code> · autoscale: <code>az monitor autoscale create --resource plan1 --resource-type Microsoft.Web/serverfarms --min-count 2 --max-count 10 --count 2</code> + <code>az monitor autoscale rule create --condition "CpuPercentage &gt; 70 avg 10m" --scale out 1</code></td><td><code>Set-AzAppServicePlan -Name plan1 -ResourceGroupName RG1 -Tier PremiumV3 -WorkerSize Medium -NumberofWorkers 3</code></td></tr>
+    <tr><td>Settings</td><td><code>az webapp config appsettings set -n app1 -g RG1 --settings KEY=valor --slot-settings STICKY=1</code> · <code>az webapp config connection-string set --connection-string-type SQLAzure --settings Db="..."</code> · <code>az webapp config set --always-on true --min-tls-version 1.2 --ftps-state Disabled</code> · <code>az webapp update --https-only true</code></td><td><code>Set-AzWebApp -Name app1 -ResourceGroupName RG1 -AppSettings @{KEY="valor"} -HttpsOnly $true -AlwaysOn $true</code> · <code>Set-AzWebAppSlotConfigName -AppSettingNames STICKY</code></td></tr>
+    <tr><td>Slots</td><td><code>az webapp deployment slot create -n app1 -g RG1 --slot staging --configuration-source app1</code> · <code>az webapp deployment slot swap -n app1 -g RG1 --slot staging --target-slot production [--action preview]</code> · <code>az webapp traffic-routing set --distribution staging=10</code></td><td><code>New-AzWebAppSlot -Name app1 -ResourceGroupName RG1 -Slot staging</code> · <code>Switch-AzWebAppSlot -SourceSlotName staging - DestinationSlotName production -Name app1 -ResourceGroupName RG1</code> · <code>Add-AzWebAppTrafficRouting</code></td></tr>
+    <tr><td>Dominio y TLS</td><td><code>az webapp config hostname add --webapp-name app1 -g RG1 --hostname www.contoso.com</code> · <code>az webapp config ssl upload --certificate-file c.pfx --certificate-password ...</code> · <code>az webapp config ssl bind --certificate-thumbprint &lt;t&gt; --ssl-type SNI</code> · <code>az webapp config ssl create</code> (managed) · <code>az webapp config ssl import --key-vault kv1 --key-vault-certificate-name cert1</code></td><td><code>Set-AzWebApp -HostNames @("www.contoso.com","app1.azurewebsites.net")</code> · <code>New-AzWebAppSSLBinding -Name www.contoso.com -ResourceGroupName RG1 -Thumbprint &lt;t&gt; -SslState SniEnabled -WebAppName app1</code></td></tr>
+    <tr><td>Backup</td><td><code>az webapp config backup create -n app1 -g RG1 --container-url " &lt;sas&gt;" --backup-name b1</code> · <code>az webapp config backup update --frequency 1d --retain-one true --retention 30</code> · <code>az webapp config backup restore</code> · automáticos: <code>az webapp config snapshot list / restore</code></td><td><code>New-AzWebAppBackup -Name app1 -ResourceGroupName RG1 - StorageAccountUrl "&lt;sas&gt;"</code> · <code>Edit-AzWebAppBackupConfiguration - FrequencyInterval 1 -FrequencyUnit Day -RetentionPeriodInDays 30</code> · <code>Restore-AzWebAppBackup</code></td></tr>
+    <tr><td>Redes</td><td><code>az webapp vnet-integration add -n app1 -g RG1 --vnet vnet1 --subnet sub-apps</code> · <code>az webapp config access-restriction add -n app1 -g RG1 --rule-name office --action Allow --ip-address 203.0.113.0/24 --priority 100</code> · <code>az network private-endpoint create ... --group-id sites</code> · <code>az webapp hybrid-connection add</code></td><td><code>Add-AzWebAppAccessRestrictionRule -ResourceGroupName RG1 - WebAppName app1 -Name office -Priority 100 -Action Allow - IpAddress 203.0.113.0/24</code></td></tr>
+    <tr><td>Desplegar y logs</td><td><code>az webapp deploy -n app1 -g RG1 --src-path app.zip --type zip</code> · <code>az webapp up</code> · <code>az webapp deployment source config --repo-url ... --branch main</code> · <code>az webapp log config --application-logging filesystem --level information</code> · <code>az webapp log tail</code> · <code>az webapp restart</code></td><td><code>Publish-AzWebApp -ResourceGroupName RG1 -Name app1 -ArchivePath app.zip</code> · <code>Restart-AzWebApp</code></td></tr>
+  </tbody>
+</table>
+<h2>8. Árbol de decisión</h2>
+<pre>¿Qué pide el enunciado?
+├─ Dominio propio y HTTPS al mínimo coste ................................ Basic
+├─ Staging slot / autoscale / backups programados ........................ Standard
+├─ Zone redundancy, 20 slots, más potencia ............................... Premium v3 / v4
+├─ Aislamiento total de red .............................................. Isolated v2 (ASE v3)
+├─ Una app necesita más CPU que las demás ................................ Plan nuevo (scale up o aislar)
+├─ Más capacidad por horario / carga ..................................... Scale out con autoscale (Standard+)
+├─ Desplegar sin downtime y poder volver atrás ........................... Slot + swap (rollback = swap de nuevo)
+├─ Setting distinta en staging y producción .............................. Deployment slot setting (sticky)
+├─ Probar la nueva versión con parte de los usuarios ..................... Traffic routing %
+├─ Certificado gratis y renovado solo .................................... App Service managed certificate
+├─ Certificado gestionado centralmente ................................... Importar desde Key Vault
+├─ Clientes antiguos sin SNI ............................................. IP-based SSL
+├─ Backup descargable o programado a una storage account ................. Custom backup (Basic+)
+├─ Solo IPs de la oficina ................................................ Access restrictions
+├─ Nada desde internet ................................................... Private endpoint + public access disabled
+├─ Llegar a recursos de la VNet / on-prem por VPN ........................ VNet integration (subred delegada)
+├─ Llegar a un servidor on-prem sin VPN .................................. Hybrid Connections
+├─ Secretos sin ponerlos en settings ..................................... Key Vault references + managed identity
+└─ La app se "duerme" y tarda en responder ............................... Always On (Basic+)</pre>
+<h2>9. Señales → respuesta</h2>
+<table>
+  <colgroup>
+    <col style='width:41.58%'>
+    <col style='width:58.42%'>
+  </colgroup>
+  <thead>
+    <tr><th>Enunciado</th><th>Respuesta</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>"deployment slots" + "Basic plan"</td><td>Subir a Standard (5 slots)</td></tr>
+    <tr><td>"need 8 slots"</td><td>Premium (20)</td></tr>
+    <tr><td>"scale to 15 instances"</td><td>Premium (Standard llega a 10)</td></tr>
+    <tr><td>"autoscale based on CPU"</td><td>Standard o superior + regla de autoscale en el plan</td></tr>
+    <tr><td>"move the app to a plan in another region / OS"</td><td>No se puede: crear app nueva (misma región, RG y SO para mover)</td></tr>
+    <tr><td>"after the swap the app points to the test database"</td><td>La connection string no era sticky: marcar "Deployment slot setting"</td></tr>
+    <tr><td>"custom domain missing after swap"</td><td>Normal: los dominios no se intercambian; añadirlo al slot</td></tr>
+    <tr><td>"validate the production configuration before completing the swap"</td><td>Swap with preview</td></tr>
+    <tr><td>"domain verification fails"</td><td>Falta el TXT <code>asuid.&lt;dominio&gt;</code> o el CNAME / A</td></tr>
+    <tr><td>"root domain (contoso.com) to the app"</td><td>Registro A a la IP + TXT asuid (o alias en Azure DNS)</td></tr>
+    <tr><td>"free certificate for www.contoso.com"</td><td>App Service managed certificate (no wildcard)</td></tr>
+    <tr><td>"wildcard certificate"</td><td>App Service certificate (comprado) o PFX propio</td></tr>
+    <tr><td>"restore the app without downtime"</td><td>Restaurar a un slot y hacer swap</td></tr>
+    <tr><td>"backup every 6 hours to a storage account"</td><td>Custom backup programado (Basic+, mínimo cada 2 h); la base de datos con su backup nativo</td></tr>
+    <tr><td>"automatic backups retained 30 days"</td><td>Incluido en Basic+ (hourly)</td></tr>
+    <tr><td>"allow traffic only from the Application Gateway"</td><td>Access restriction por service tag / subred + service endpoint</td></tr>
+    <tr><td>"app cannot resolve the private endpoint of the database"</td><td>Falta VNet integration (y DNS privado)</td></tr>
+    <tr><td>"app needs a static outbound IP"</td><td>NAT Gateway en la subred de integración</td></tr>
+    <tr><td>"WebJob stops running"</td><td>Activar Always On</td></tr>
+    <tr><td>"user sessions lost when scaling out"</td><td>ARR affinity (o mejor: estado externo)</td></tr>
+  </tbody>
+</table>
+<h2>10. Errores a evitar</h2>
+<ol>
+  <li>Buscar slots o autoscale en Basic, o más de 10 instancias en Standard.</li>
+  <li>Escalar una app "aparte" sin sacarla del plan: el scale out afecta a todas las apps del plan.</li>
+  <li>Olvidar marcar como sticky las settings de entorno antes del swap, o esperar que el dominio y el certificado viajen con él.</li>
+  <li>Confundir VNet integration (salida) con private endpoint (entrada) o con App Service Environment.</li>
+  <li>Usar Hybrid Connections cuando ya hay VPN y VNet integration (o al revés: pedir VPN para un solo puerto TCP).</li>
+  <li>Intentar mover la app a un plan de otra región, RG o SO.</li>
+  <li>Contar con el backup de base de datos vinculada: ya no se puede configurar y desaparece en 2028.</li>
+  <li>Dejar FTP básico y HTTP permitidos cuando piden "secure": FTPS only, HTTPS only, TLS 1.2.</li>
+</ol>
+</body></html>

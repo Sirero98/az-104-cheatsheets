@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html><head><meta charset='utf-8'>
+<title>Cheatsheet AZ-104 — 06 · Blob y Files: tiers, lifecycle, versioning, soft delete, snapshots y Azure File Sync</title>
+<link rel='stylesheet' href='../../styles/cheatsheet.css'>
+</head><body>
+<h1>Cheatsheet AZ-104 — 06 · Blob y Files: tiers, lifecycle, versioning, soft delete, snapshots y Azure File Sync</h1>
+<h2>1. Blobs y contenedores</h2>
+<table>
+  <colgroup>
+    <col style='width:12.09%'>
+    <col style='width:38.42%'>
+    <col style='width:49.5%'>
+  </colgroup>
+  <thead>
+    <tr><th>Tipo de blob</th><th>Para qué</th><th>Detalle</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Block blob</strong></td><td>Ficheros en general (imágenes, backups, vídeos)</td><td>Hasta ≈ 190 TiB; <strong>único con access tiers</strong>; se sube por bloques</td></tr>
+    <tr><td><strong>Append blob</strong></td><td>Logs, escrituras solo al final</td><td>Sin tiers</td></tr>
+    <tr><td><strong>Page blob</strong></td><td>VHD / discos, acceso aleatorio</td><td>Hasta 8 TiB; sin tiers</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Un contenedor es un espacio <strong>plano</strong> (las "carpetas" son prefijos del nombre) salvo con <strong>hierarchical namespace</strong> (Data Lake Gen2: directorios reales y ACL). Nombres de contenedor: minúsculas, 3-63 caracteres.</li>
+  <li>Cada blob tiene <strong>metadatos</strong> (pares clave-valor), <strong>índice de tags</strong> (hasta 10, consultables con <code>Find blobs by tags</code> y usables en lifecycle), propiedades (Content-Type, tier, lease) y puede tener <strong>snapshots</strong> y <strong>versiones</strong>.</li>
+  <li><strong>Static website:</strong> se activa en la cuenta, publica el contenedor <code>$web</code> en <code>https://&lt;cuenta&gt;.z&lt;n&gt;.web.core.windows.net</code> (solo contenido estático; HTTPS con dominio propio → Azure CDN / Front Door).</li>
+</ul>
+<h2>2. Access tiers (block blobs, cuentas GPv2)</h2>
+<table>
+  <colgroup>
+    <col style='width:15.11%'>
+    <col style='width:15.54%'>
+    <col style='width:18.85%'>
+    <col style='width:14.1%'>
+    <col style='width:36.4%'>
+  </colgroup>
+  <thead>
+    <tr><th></th><th>Hot</th><th>Cool</th><th>Cold</th><th>Archive</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Uso</td><td>Acceso frecuente</td><td>Poco frecuente</td><td>Raro, pero lectura inmediata</td><td>Casi nunca; <strong>offline</strong></td></tr>
+    <tr><td>Coste</td><td>Almacenar caro, acceder barato</td><td>Almacenar más barato, acceder más caro</td><td>Más barato aún</td><td>El más barato de almacenar; el más caro de leer</td></tr>
+    <tr><td>Permanencia mínima</td><td>—</td><td><strong>30 días</strong></td><td><strong>90 días</strong></td><td><strong>180 días</strong> (si no, cargo por borrado anticipado, prorrateado)</td></tr>
+    <tr><td>Latencia</td><td>ms</td><td>ms</td><td>ms</td><td><strong>Horas</strong> (para blobs &lt; 10 GB): estándar &lt; <strong>15 h</strong>, prioridad alta &lt; <strong>1 h</strong></td></tr>
+    <tr><td>Disponibilidad</td><td>99,9 %</td><td>99 %</td><td>99 %</td><td>99 %</td></tr>
+    <tr><td>Redundancias</td><td>Todas</td><td>Todas</td><td>Todas</td><td>Solo <strong>LRS, GRS, RA-GRS</strong></td></tr>
+    <tr><td>Tier por defecto de la cuenta</td><td>Sí</td><td>Sí</td><td>Sí</td><td><strong>No</strong> (solo a nivel de blob)</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Un blob sin tier explícito muestra "<strong>Hot (inferred)</strong>" (hereda el de la cuenta). Cambiar el tier por defecto de la cuenta recalcula todos los inferidos (y cobra operaciones).</li>
+  <li>Pasar a un tier más frío es instantáneo y se cobra como <strong>escritura</strong>; pasar a más caliente se cobra como <strong>lectura</strong> (+ early deletion si no se cumplió la permanencia). Para rehidratar de Archive: <strong>Set Blob Tier</strong> (en sitio, solo blobs base) o <strong>Copy Blob</strong> a un nuevo blob en tier online — los <strong>snapshots y versiones archivados SOLO se pueden rehidratar con Copy Blob</strong>, y Copy Blob evita el cargo prorrateado (&lt; 180 días) siempre que el original permanezca en Archive 180 días. Un blob en Archive solo permite leer <strong>metadatos</strong>, no el contenido.</li>
+  <li><strong>Premium</strong> block blobs <strong>no tienen tiers</strong>; para mover a tiers hay que copiar a una cuenta Standard. Cambiar el tier solo aplica a <strong>block blobs</strong>.</li>
+</ul>
+<h2>3. Lifecycle management</h2>
+<pre>{ "rules": [ { "enabled": true, "name": "logs", "type": "Lifecycle",
+  "definition": {
+    "filters": { "blobTypes": [ "blockBlob" ], "prefixMatch": [ "logs/2026" ] },
+    "actions": {
+      "baseBlob": {
+        "tierToCool":    { "daysAfterModificationGreaterThan": 30 },
+        "tierToArchive": { "daysAfterModificationGreaterThan": 90 },
+        "delete":        { "daysAfterModificationGreaterThan": 365 } },
+      "snapshot": { "delete": { "daysAfterCreationGreaterThan": 90 } },
+      "version":  { "delete": { "daysAfterCreationGreaterThan": 90 } } } } } ] }</pre>
+<ul>
+  <li><strong>Filtros:</strong> <code>blobTypes</code> (<code>blockBlob</code>; <code>appendBlob</code> solo admite <code>delete</code>), <code>prefixMatch</code> (<code>contenedor/prefijo</code>), <code>blobIndexMatch</code> (tags). <strong>Acciones:</strong> <code>tierToCool</code>, <code>tierToCold</code>, <code>tierToArchive</code>, <code>delete</code>. <strong>Condiciones:</strong> días desde modificación, creación, <strong>último acceso</strong> (requiere activar <em>last access time tracking</em>) o último cambio de tier.</li>
+  <li>Se ejecuta <strong>una vez al día</strong> (primera ejecución hasta 24 h; cambios hasta 48 h; máx. <strong>100 reglas</strong>). Lifecycle <strong>nunca sube de tier</strong> (ni rehidrata de Archive) <strong>salvo</strong> <code>enableAutoTierToHotFromCool: true</code>, válido <strong>solo</strong> junto a <code>tierToCool</code> + <code>daysAfterLastAccessTimeGreaterThan</code> con access time tracking activo. En cuentas Premium block blob solo existen acciones <code>delete</code>. "Minimize cost", "automatically move to archive after 180 days" → lifecycle, no un script.</li>
+</ul>
+<h2>4. Protección de datos en blobs</h2>
+<table>
+  <colgroup>
+    <col style='width:16.26%'>
+    <col style='width:25.04%'>
+    <col style='width:58.71%'>
+  </colgroup>
+  <thead>
+    <tr><th>Función</th><th>Qué protege</th><th>Detalles de examen</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Soft delete (blobs)</strong></td><td>Blobs, snapshots y versiones borrados o sobrescritos</td><td>Retención <strong>1-365 días</strong> (7 días por defecto al crear en Portal; <strong>desactivado por defecto</strong> en CLI/PS/ARM); <strong>Undelete</strong> restaura cuando Versioning está apagado (o versiones borradas); no protege si se borra la cuenta</td></tr>
+    <tr><td><strong>Soft delete (contenedores)</strong></td><td>Contenedores borrados</td><td>Retención 1-365 días (7 días por defecto en Portal; desactivado en CLI/PS/ARM); restaura el contenedor entero, <strong>fallando si ya existe otro contenedor nuevo con el mismo nombre</strong>; independiente del de blobs</td></tr>
+    <tr><td><strong>Versioning</strong></td><td>Cada sobrescritura o borrado crea una <strong>versión</strong> automática</td><td><strong>Trampa de examen:</strong> con <strong>Versioning y Soft Delete activos a la vez</strong>, borrar un blob base lo convierte en <strong>versión anterior</strong> (NO en blob soft-deleted — se restaura copiando/promoviendo esa versión, no con <code>Undelete</code>); necesario para object replication y PITR</td></tr>
+    <tr><td><strong>Snapshots</strong></td><td>Copia <strong>manual</strong> de solo lectura de un blob en un instante</td><td>Hay que borrar los snapshots antes que el blob (o usar "delete snapshots"); no en Archive</td></tr>
+    <tr><td><strong>Point-in-time restore</strong></td><td>Devolver un <strong>rango de contenedores</strong> a un momento anterior</td><td>Solo block blobs; exige <strong>versioning + change feed + soft delete</strong>; la retención de PITR debe ser <strong>menor</strong> que la de soft delete; "ransomware, restore to yesterday 10:00"</td></tr>
+    <tr><td><strong>Change feed</strong></td><td>Registro ordenado de cambios</td><td>Requisito de PITR y object replication; auditoría</td></tr>
+    <tr><td><strong>Immutable storage (WORM)</strong></td><td>Que nadie (ni admins) borre o modifique</td><td><strong>Time-based retention</strong> (unlocked para probar, <strong>locked</strong> irreversible) y <strong>legal hold</strong> (hasta que se quite); a nivel contenedor o <strong>versión</strong>; "regulatory compliance", "SEC 17a-4"</td></tr>
+    <tr><td><strong>Blob inventory</strong></td><td>Informe diario / semanal de blobs y propiedades</td><td>"report of all blobs with their tier"</td></tr>
+    <tr><td><strong>Recuperar la cuenta</strong></td><td>Cuenta de storage borrada</td><td>Best-effort hasta <strong>14 días</strong> (cuentas ARM) si no se reutilizó el nombre y el <strong>RG original existe</strong> (recrear RG / restaurar Key Vault de CMK antes; <strong>los Private Endpoints NO se restauran</strong>)</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Para "<strong>the blob was overwritten</strong> and we need the previous content" → versioning (o snapshots). Para "<strong>deleted</strong> by mistake" → soft delete + <code>Undelete</code> (si versioning está apagado) o copiar/promover la versión anterior (si versioning está activo). Para "<strong>deleted container</strong>" → container soft delete. Para "<strong>compliance, no deletions for 7 years</strong>" → immutability policy locked.</li>
+</ul>
+<h2>5. Azure Files</h2>
+<table>
+  <colgroup>
+    <col style='width:9.06%'>
+    <col style='width:29.21%'>
+    <col style='width:61.73%'>
+  </colgroup>
+  <thead>
+    <tr><th>Aspecto</th><th>SSD (Premium, FileStorage)</th><th>HDD (Standard: GPv2 pay-as-you-go o FileStorage provisioned v2)</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Protocolos</td><td><strong>SMB y NFS 4.1</strong></td><td>Solo SMB</td></tr>
+    <tr><td>Facturación</td><td><strong>Provisioned</strong> (v1 / v2): pagas lo aprovisionado (GiB, IOPS, MiB/s)</td><td>Provisioned v2 o <strong>pay-as-you-go</strong> con tiers <strong>Transaction optimized, Hot, Cool</strong> (más transacciones → optimized; más almacenamiento → cool)</td></tr>
+    <tr><td>Redundancia</td><td>LRS, ZRS</td><td>LRS, ZRS, GRS, GZRS (<strong>nunca RA-</strong>*)</td></tr>
+    <tr><td>Tamaño</td><td><strong>100 TiB</strong> (provisioned v1) o <strong>256 TiB</strong> (provisioned v2) por share</td><td><strong>100 TiB</strong> en pay-as-you-go con cualquier redundancia (el ajuste <strong>large file shares</strong> solo lo necesitan cuentas muy antiguas) o <strong>256 TiB</strong> en provisioned v2</td></tr>
+    <tr><td>Latencia</td><td>Milisegundos de un dígito</td><td>Mayor</td></tr>
+    <tr><td>Cuándo</td><td>Bases de datos, IOPS, NFS</td><td>Shares de equipo, lift-and-shift, File Sync</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>Quota</strong> por share (tamaño máximo). <strong>Snapshots</strong> de share: hasta <strong>200</strong> por share, retención hasta 10 años, incrementales, de solo lectura; se restauran ficheros con "Previous versions" en Windows o desde el portal. <strong>Soft delete de shares</strong>: 1-365 días (7 días por defecto al crear en Portal; desactivado por defecto en CLI/PS/ARM), recupera el share completo.</li>
+  <li><strong>Azure Backup para Files:</strong> basado en snapshots, en un Recovery Services vault de la <strong>misma región</strong>; programación diaria u horaria y retención GFS (diaria, semanal, mensual, anual); restaura el share entero o <strong>ficheros sueltos</strong> (item-level) en sitio o en otra ubicación; activa el soft delete y pone un lock en la cuenta.</li>
+  <li>Conectar: SMB 3.x cifrado por el <strong>puerto 445</strong>; script de "Connect" del portal; Linux con <code>cifs</code>. Si los usuarios no pueden montar desde la oficina → el ISP bloquea 445: VPN / ExpressRoute + private endpoint o Azure File Sync (cheatsheet 05 para identidades).</li>
+</ul>
+<h2>6. Azure File Sync</h2>
+<table>
+  <colgroup>
+    <col style='width:11.65%'>
+    <col style='width:41.01%'>
+    <col style='width:47.34%'>
+  </colgroup>
+  <thead>
+    <tr><th>Pieza</th><th>Qué es</th><th>Reglas</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Storage Sync Service</strong></td><td>Recurso raíz en Azure</td><td>Un servidor solo se registra en <strong>un</strong> Storage Sync Service; la cuenta de storage debe estar en la <strong>misma región</strong></td></tr>
+    <tr><td><strong>Registered server</strong></td><td>Windows Server <strong>2016-2025</strong> (Full o Core) con el <strong>agente</strong> instalado y registrado</td><td>Hasta <strong>30</strong> shares sincronizados por servidor; no clonar / sysprep tras instalar el agente; clúster de failover soportado (File Server for general use)</td></tr>
+    <tr><td><strong>Sync group</strong></td><td>Relación de sincronización</td><td><strong>Un solo cloud endpoint</strong> por sync group; un share solo puede estar en <strong>un</strong> sync group</td></tr>
+    <tr><td><strong>Cloud endpoint</strong></td><td>El Azure file share (solo <strong>SMB</strong>)</td><td>Los cambios hechos <strong>directamente en Azure</strong> se detectan por un job cada <strong>24 h</strong> (los del servidor se suben en minutos)</td></tr>
+    <tr><td><strong>Server endpoint</strong></td><td>Carpeta de un servidor registrado</td><td><strong>Uno por servidor</strong> en cada sync group; las rutas no pueden solaparse; no en el volumen del sistema para tiering</td></tr>
+    <tr><td><strong>Cloud tiering</strong></td><td>Deja en local solo los ficheros calientes; los fríos se quedan como <strong>punteros</strong> (icono gris con X, atributo offline) y se recuperan al abrir</td><td>La <strong>política de espacio libre del volumen SIEMPRE prevalece</strong> sobre la de fecha (gana el mayor <code>%</code> si varios server endpoints comparten volumen); tamaño mínimo <strong>≥ 64 KiB</strong> (o <code>2×</code> tamaño de clúster NTFS); ideal para "reduce on-premises storage"</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Casos: <strong>cachear</strong> un share en varias sedes (multi-site, todos los servidores ven lo mismo), <strong>reemplazar</strong> un file server manteniendo acceso local, <strong>migrar</strong> a Azure Files sin corte, <strong>DR</strong> de un file server (instalar agente en un servidor nuevo y añadirlo al sync group). Las ACL NTFS se conservan.</li>
+  <li>Backup: Azure Backup del share en la nube, o backup local en un servidor <strong>sin cloud tiering</strong> (con tiering solo se copiarían punteros). Conflictos de edición simultánea → el fichero perdedor se guarda renombrado con "Conflict". Rol para registrar servidores y crear cloud endpoints: <strong>Azure File Sync Administrator</strong> (u Owner / Contributor).</li>
+</ul>
+<h2>7. Comandos que caen</h2>
+<table>
+  <colgroup>
+    <col style='width:9.5%'>
+    <col style='width:55.68%'>
+    <col style='width:34.82%'>
+  </colgroup>
+  <thead>
+    <tr><th>Tarea</th><th>PowerShell (Az.Storage)</th><th>Azure CLI</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Contenedor y blob</td><td><code>New-AzStorageContainer -Name c1 -Context $ctx</code> · <code>Set-AzStorageBlobContent -File .\a.pdf -Container c1 -Blob a.pdf -StandardBlobTier Cool -Context $ctx</code> · <code>Get-AzStorageBlob -Container c1 -Context $ctx</code></td><td><code>az storage container create -n c1 --account-name st1 --auth-mode login</code> · <code>az storage blob upload -f a.pdf -c c1 -n a.pdf --tier Cool --account-name st1 --auth-mode login</code> · <code>az storage blob list -c c1</code></td></tr>
+    <tr><td>Cambiar tier</td><td><code>$b = Get-AzStorageBlob -Container c1 -Blob a.pdf -Context $ctx; $b.BlobClient.SetAccessTier("Archive")</code> · rehidratar: <code>SetAccessTier("Hot", $null, "High")</code></td><td><code>az storage blob set-tier -c c1 -n a.pdf --tier Archive</code> · <code>--tier Hot --rehydrate-priority High</code></td></tr>
+    <tr><td>Soft delete y versioning</td><td><code>Enable-AzStorageBlobDeleteRetentionPolicy -ResourceGroupName RG1 - StorageAccountName st1 -RetentionDays 14</code> · <code>Enable-AzStorageContainerDeleteRetentionPolicy ... -RetentionDays 14</code> · <code>Update-AzStorageBlobServiceProperty ... -IsVersioningEnabled $true</code></td><td><code>az storage account blob-service-properties update --account-name st1 --enable-delete-retention true --delete-retention-days 14 --enable-container-delete-retention true --container-delete-retention-days 14 --enable-versioning true</code></td></tr>
+    <tr><td>Restaurar</td><td><code>Get-AzStorageBlob -Container c1 -IncludeDeleted -Context $ctx</code> → <code>$b.BlobBaseClient.Undelete()</code> · snapshot: <code>$b.BlobClient.CreateSnapshot()</code></td><td><code>az storage blob undelete -c c1 -n a.pdf</code> · <code>az storage blob snapshot -c c1 -n a.pdf</code> · <code>az storage container restore -n c1 --deleted-version &lt;v&gt;</code></td></tr>
+    <tr><td>Lifecycle</td><td><code>Set-AzStorageAccountManagementPolicy -ResourceGroupName RG1 - StorageAccountName st1 -Policy (New-AzStorageAccountManagementPolicyRule ...)</code> o <code>-Policy</code> con un objeto de política</td><td><code>az storage account management-policy create --account-name st1 -g RG1 --policy @policy.json</code></td></tr>
+    <tr><td>File share</td><td><code>New-AzRmStorageShare -ResourceGroupName RG1 -StorageAccountName st1 -Name share1 -QuotaGiB 1024 -EnabledProtocols SMB</code> · snapshot: <code>New-AzRmStorageShare ... -Snapshot</code> · soft delete: <code>Update-AzStorageFileServiceProperty ... -EnableShareDeleteRetentionPolicy $true -ShareRetentionDays 14</code></td><td><code>az storage share-rm create --storage-account st1 -g RG1 -n share1 --quota 1024 --enabled-protocols SMB</code> · <code>az storage share-rm snapshot</code> · <code>az storage account file-service-properties update --account-name st1 --enable-delete-retention true --delete-retention-days 14</code></td></tr>
+    <tr><td>Azure File Sync</td><td><code>New-AzStorageSyncService</code> · <code>Register-AzStorageSyncServer</code> · <code>New-AzStorageSyncGroup</code> · <code>New-AzStorageSyncCloudEndpoint</code> · <code>New-AzStorageSyncServerEndpoint - ServerLocalPath D:\datos -CloudTiering -VolumeFreeSpacePercent 20 - TierFilesOlderThanDays 30</code> · <code>Invoke-AzStorageSyncChangeDetection</code> (forzar detección en el cloud endpoint)</td><td><code>az storagesync</code> (extensión): <code>az storagesync create</code>, <code>az storagesync sync-group create</code>, <code>az storagesync sync-group cloud-endpoint create</code>, <code>az storagesync sync-group server-endpoint create --cloud-tiering on --volume-free-space-percent 20 --tier-files-older-than-days 30</code></td></tr>
+  </tbody>
+</table>
+<h2>8. Árbol de decisión</h2>
+<pre>¿Qué pide el enunciado?
+├─ Datos poco usados, acceso inmediato, mínimo coste ................... Cool (≥ 30 días) o Cold (≥ 90 días)
+├─ Retención larga, horas de espera aceptables ......................... Archive (≥ 180 días; solo LRS / GRS / RA-GRS)
+├─ Leer un blob archivado .............................................. Rehidratar (Set tier o Copy Blob; high priority &lt; 1 h)
+├─ Mover automáticamente por antigüedad / borrar ....................... Lifecycle management (reglas por prefijo)
+├─ Recuperar un blob borrado ........................................... Soft delete → Undelete
+├─ Recuperar la versión anterior de un blob sobrescrito ................ Versioning (o snapshot si existía)
+├─ Recuperar un contenedor borrado ..................................... Container soft delete
+├─ Volver un contenedor completo a un instante (ransomware) ............ Point-in-time restore
+├─ Nadie puede borrar ni modificar durante N años ...................... Immutable storage (time-based, locked) / legal hold
+├─ Share con IOPS altos o NFS .......................................... Azure Files Premium (SSD)
+├─ Share barato para documentos ........................................ Azure Files Standard (HDD) Hot / Cool / Trans. optimized
+├─ Copia de seguridad del share con recuperación por fichero ........... Azure Backup (snapshots) o snapshots manuales
+├─ Varias oficinas comparten ficheros con caché local .................. Azure File Sync (multi-site) + cloud tiering
+└─ Liberar disco del file server sin perder ficheros ................... Cloud tiering (volume free space / date policy)</pre>
+<h2>9. Señales → respuesta</h2>
+<table>
+  <colgroup>
+    <col style='width:43.17%'>
+    <col style='width:56.83%'>
+  </colgroup>
+  <thead>
+    <tr><th>Enunciado</th><th>Respuesta</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>"accessed once a month, must be available immediately"</td><td>Cool</td></tr>
+    <tr><td>"accessed rarely, retrieval within hours is acceptable, lowest cost"</td><td>Archive</td></tr>
+    <tr><td>"blob in archive, need it in 1 hour"</td><td>Rehidratar con prioridad alta (High)</td></tr>
+    <tr><td>"deleted blobs before 30 days incur charges"</td><td>Early deletion de Cool (30), Cold (90), Archive (180)</td></tr>
+    <tr><td>"move blobs to cool after 60 days, delete after 2 years, minimal effort"</td><td>Lifecycle management rule</td></tr>
+    <tr><td>"lifecycle rule based on last read"</td><td>Activar last access time tracking + daysAfterLastAccessTimeGreaterThan</td></tr>
+    <tr><td>"accidentally deleted a blob", "recover"</td><td>Soft delete (retención) → Undelete</td></tr>
+    <tr><td>"restore previous version after overwrite"</td><td>Blob versioning (copiar la versión)</td></tr>
+    <tr><td>"point-in-time restore prerequisites"</td><td>Versioning + change feed + soft delete (retención mayor)</td></tr>
+    <tr><td>"WORM", "cannot be deleted even by administrators"</td><td>Immutability policy (locked)</td></tr>
+    <tr><td>"storage account deleted 5 days ago"</td><td>Restaurar cuenta borrada (Restore, hasta 14 días)</td></tr>
+    <tr><td>"premium file share", "NFS"</td><td>Cuenta FileStorage (SSD)</td></tr>
+    <tr><td>"file share larger than 5 TiB"</td><td>Large file shares (ajuste legacy: las cuentas actuales ya llegan a 100 TiB)</td></tr>
+    <tr><td>"restore a single file from the share"</td><td>Snapshot del share (manual o Azure Backup)</td></tr>
+    <tr><td>"branch offices need low latency access to the same files"</td><td>Azure File Sync, server endpoint en cada sede</td></tr>
+    <tr><td>"files appear with a grey X icon / offline"</td><td>Cloud tiering: están en Azure, se recuperan al abrir</td></tr>
+    <tr><td>"files changed in the Azure portal take a day to appear on the server"</td><td>Detección de cambios en el cloud endpoint cada 24 h (o <code>Invoke-AzStorageSyncChangeDetection</code>)</td></tr>
+    <tr><td>"second server endpoint on the same server for the same sync group" falla</td><td>Un server endpoint por servidor y sync group</td></tr>
+    <tr><td>"sync group with two Azure file shares"</td><td>Imposible: un cloud endpoint por sync group</td></tr>
+  </tbody>
+</table>
+<h2>10. Errores a evitar</h2>
+<ol>
+  <li>Poner Archive como tier por defecto de la cuenta, o en una cuenta ZRS.</li>
+  <li>Esperar leer un blob en Archive sin rehidratar, o que lifecycle lo rehidrate.</li>
+  <li>Activar point-in-time restore sin versioning, change feed y soft delete.</li>
+  <li>Confundir soft delete con versioning — y olvidar que cuando <strong>ambos</strong> están activos, borrar un blob base crea una <strong>versión anterior</strong> (se restaura copiando/promoviendo esa versión, NO con <code>Undelete</code>, que solo restaura versiones borradas o blobs borrados sin versioning).</li>
+  <li>Pensar que una política de inmutabilidad locked se puede quitar.</li>
+  <li>Elegir Azure Files Standard cuando piden NFS o IOPS altos (es Premium), o RA-GRS para Files.</li>
+  <li>Crear un sync group con dos cloud endpoints o dos server endpoints en el mismo servidor.</li>
+  <li>Hacer backup local de un servidor con cloud tiering (copia punteros).</li>
+  <li>Instalar el agente de File Sync y después clonar o hacer sysprep del servidor.</li>
+</ol>
+</body></html>

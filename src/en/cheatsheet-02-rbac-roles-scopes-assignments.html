@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html><head><meta charset='utf-8'>
+<title>Cheatsheet AZ-104 — 02 · RBAC: built-in roles, scopes, inheritance and interpreting assignments</title>
+<link rel='stylesheet' href='../../styles/cheatsheet.css'>
+</head><body>
+<h1>Cheatsheet AZ-104 — 02 · RBAC: built-in roles, scopes, inheritance and interpreting assignments</h1>
+<h2>1. The three pieces of an assignment</h2>
+<table>
+  <colgroup>
+    <col style='width:10.07%'>
+    <col style='width:34.24%'>
+    <col style='width:55.68%'>
+  </colgroup>
+  <thead>
+    <tr><th>Piece</th><th>What it is</th><th>Exam details</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Security principal</strong></td><td>User, <strong>group</strong> (transitive nesting), service principal or managed identity</td><td>Prefer assigning to groups. Guests also receive roles. A principal can hold several assignments at once</td></tr>
+    <tr><td><strong>Role definition</strong></td><td>Collection of permissions in JSON: <code>Actions</code>, <code>NotActions</code>, <code>DataActions</code>, <code>NotDataActions</code>, <code>AssignableScopes</code></td><td><code>NotActions</code> <strong>subtracts</strong> permissions within the same role; <strong>it is not a deny</strong>: another role can grant the action again</td></tr>
+    <tr><td><strong>Scope</strong></td><td>Management group → subscription → resource group → resource</td><td><strong>Inherited</strong> downwards. The effective result is the <strong>union</strong> of all assignments (the most permissive wins). Only system-managed <strong>deny assignments</strong> (deployment stacks, managed apps, legacy Blueprints; cannot be created directly via RBAC) override all RBAC roles including <code>Owner</code>, except principals/actions in <code>excludedPrincipals</code> / <code>excludedActions</code></td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Limits: <strong>5,000</strong> assignments per subscription, <strong>500</strong> per management group, <strong>5,000</strong> custom roles per tenant.</li>
+  <li>A new assignment can take <strong>a few minutes</strong> to apply (up to 10, more if the token is cached). Every change is recorded in the <strong>Activity log</strong> (Microsoft.Authorization/roleAssignments/write).</li>
+  <li>RBAC governs the <strong>control plane</strong> (<code>management.azure.com</code>). The data plane (blobs, queues, Key Vault in RBAC mode) requires roles with <strong>DataActions</strong>, or else keys / SAS.</li>
+  <li>Optional: <strong>ABAC condition</strong> (blob and queue data roles, and to delegate role assignments with the RBAC Administrator), description, and <strong>eligible</strong> assignments with PIM for Azure resources (P2).</li>
+</ul>
+<h2>2. Built-in roles you must tell apart</h2>
+<table>
+  <colgroup>
+    <col style='width:22.16%'>
+    <col style='width:24.03%'>
+    <col style='width:35.11%'>
+    <col style='width:18.71%'>
+  </colgroup>
+  <thead>
+    <tr><th>Role</th><th>Can</th><th>Cannot</th><th>Signal</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Owner</strong></td><td>Everything, including <strong>assigning roles</strong> and managing <strong>locks</strong></td><td>—</td><td>"full access including access management"</td></tr>
+    <tr><td><strong>Contributor</strong></td><td>Create and manage any resource</td><td>Assign roles, create or delete locks, elevate access (NotActions <code>Microsoft.Authorization/*/Write</code>)</td><td>"manage everything except access"</td></tr>
+    <tr><td><strong>Reader</strong></td><td>View resources</td><td>Change anything; cannot <strong>list storage keys</strong> either (it is a POST)</td><td>"view only"</td></tr>
+    <tr><td><strong>User Access Administrator</strong></td><td>Manage access (assignments) and locks</td><td>Manage resources</td><td>"manage user access to resources"</td></tr>
+    <tr><td><strong>Role Based Access Control Administrator</strong></td><td>Assign roles only; optional <strong>ABAC delegation conditions</strong> restrict <em>which roles</em> can be assigned (e.g. block <code>Owner</code>) and <em>to which principal types</em> (e.g. <code>Groups</code> only)</td><td>Cannot manage resources, locks, custom role definitions, or Azure Policy</td><td>"assign roles, nothing else, least privilege"</td></tr>
+    <tr><td><strong>Virtual Machine Contributor</strong></td><td>Create, start, stop, resize and delete VMs and disks; create NICs and join them to subnets</td><td>Create VNets or NSGs, manage the storage account, assign access, sign in to the VM</td><td>"manage VMs but not the network they connect to"</td></tr>
+    <tr><td><strong>Network Contributor</strong></td><td>All networking (VNet, NSG, LB, PIP)</td><td>Nothing outside Microsoft.Network</td><td>"manage networking only"</td></tr>
+    <tr><td><strong>Storage Account Contributor</strong></td><td>Manage accounts and <strong>list keys</strong></td><td>Read data with an Entra identity</td><td>"manage storage accounts"</td></tr>
+    <tr><td><strong>Storage Blob Data Owner / Contributor / Reader</strong></td><td>Blob data via Entra (data plane)</td><td>Manage the account</td><td>"access blobs with Entra ID"</td></tr>
+    <tr><td><strong>Storage Account Key Operator Service Role</strong></td><td>List and <strong>regenerate</strong> keys</td><td>Nothing else</td><td>"rotate keys, least privilege"</td></tr>
+    <tr><td><strong>Security Admin / Security Reader</strong></td><td>Defender for Cloud, security policies</td><td>Manage resources</td><td>"security recommendations"</td></tr>
+    <tr><td><strong>Monitoring Contributor / Reader</strong> · <strong>Log Analytics Contributor / Reader</strong></td><td>Alerts, diagnostic settings, workspaces and queries</td><td>Other resources</td><td>"configure alerts", "query logs"</td></tr>
+    <tr><td><strong>Backup Contributor / Operator / Reader</strong></td><td>Manage backups in the vault (Operator: no deleting)</td><td>Create the vault (Contributor can)</td><td>"manage backups"</td></tr>
+    <tr><td><strong>Website Contributor</strong> · <strong>Web Plan Contributor</strong></td><td>Web apps · App Service plans</td><td>The other one</td><td>"manage the web app only"</td></tr>
+    <tr><td><strong>Key Vault Administrator</strong> · <strong>Key Vault Secrets User</strong></td><td>The entire Key Vault data plane (RBAC mode) · read secrets</td><td>Manage the vault (control plane)</td><td>"read secrets, least privilege" → Secrets User</td></tr>
+    <tr><td><strong>Managed Identity Operator / Contributor</strong></td><td>Assign a user-assigned MI to resources · create it</td><td>—</td><td>"assign the identity to the VM"</td></tr>
+    <tr><td><strong>Resource Policy Contributor</strong></td><td>Create and assign Azure Policy</td><td>Assign roles</td><td>"manage policies"</td></tr>
+    <tr><td><strong>Management Group Contributor / Reader</strong></td><td>Manage or read management groups</td><td>Resources</td><td>"create management groups"</td></tr>
+    <tr><td><strong>Cost Management Reader / Contributor</strong> · <strong>Billing Reader</strong></td><td>View costs and budgets · create budgets · invoices</td><td>Resources</td><td>"auditors review costs"</td></tr>
+    <tr><td><strong>Tag Contributor</strong></td><td>Tag any resource (via CLI/PowerShell/API; in portal only on subscriptions)</td><td>Modify the resource</td><td>"add tags without modifying resources"</td></tr>
+    <tr><td><strong>Virtual Machine Administrator Login / User Login</strong></td><td>Sign in to the VM with Entra ID (admin / user)</td><td>Manage the VM (that is VM Contributor)</td><td>"sign in to the VM with Entra credentials"</td></tr>
+  </tbody>
+</table>
+<p><strong>Classic administrators</strong> (Service Administrator, Co-Administrator) have been <strong>retired</strong> since August 2024: if they appear in a question, the correct answer is always an RBAC role.</p>
+<h2>3. Interpreting assignments</h2>
+<table>
+  <colgroup>
+    <col style='width:30.22%'>
+    <col style='width:37.84%'>
+    <col style='width:31.94%'>
+  </colgroup>
+  <thead>
+    <tr><th>Assignments</th><th>Result</th><th>Why</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Reader on the subscription + Contributor on RG1</td><td>Contributor on RG1, Reader on the rest</td><td>Union; the more specific scope does not "downgrade", it adds</td></tr>
+    <tr><td>Owner on the management group (via group) + explicit Reader on the subscription</td><td><strong>Owner</strong> on the whole subscription</td><td>There is no "most restrictive assignment" concept; only deny assignments subtract</td></tr>
+    <tr><td>Contributor on the subscription</td><td>Creates everything, but does <strong>not</strong> assign roles or create locks</td><td>NotActions on Microsoft.Authorization</td></tr>
+    <tr><td>Reader on a storage account</td><td>Sees the account; sees neither keys nor blobs</td><td>listKeys is an action; blobs are data plane</td></tr>
+    <tr><td>Owner on the subscription, portal with "Switch to Entra ID user account"</td><td>Cannot read blobs; can with "Access key"</td><td>Owner has no DataActions</td></tr>
+    <tr><td>Virtual Machine Contributor on RG1</td><td>Starts, stops, deletes and resizes VMs; does not create VNets or NSGs</td><td>Microsoft.Network only partially (NIC, subnet join, LB)</td></tr>
+    <tr><td>Custom role with AssignableScopes = RG1</td><td>Only assignable on RG1 or its resources</td><td>Outside the scope it does not appear in the list</td></tr>
+    <tr><td>Resource moved to another RG or subscription</td><td>Assignments <strong>on the resource</strong> are lost (orphaned)</td><td>They must be recreated after the move</td></tr>
+    <tr><td>Deny assignment (deployment stack / managed app / legacy Blueprint)</td><td>Blocks all RBAC roles including <code>Owner</code>, except explicit <code>excludedPrincipals</code> / <code>excludedActions</code></td><td>System-managed only (cannot be created directly via RBAC); the only way to subtract</td></tr>
+    <tr><td>User with an assigned role but "Authorization failed"</td><td>Wait for propagation, check scope/NotActions/DataActions, PIM not activated, deny assignment</td><td>Exam checklist</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>Check access:</strong> Access control (IAM) → <strong>Check access</strong> (what a user / group / MI has at that scope, including inheritance) and <strong>View my access</strong>. In CLI: <code>az role assignment list --assignee ana@contoso.com --all --include-inherited --include-groups</code>; in PowerShell: <code>Get-AzRoleAssignment -SignInName ana@contoso.com -ExpandPrincipalGroups</code>.</li>
+  <li><strong>Who can assign roles:</strong> Owner, User Access Administrator, Role Based Access Control Administrator; and a Global Administrator <strong>only after elevating</strong> (section 5).</li>
+</ul>
+<h2>4. Custom roles</h2>
+<pre>{
+  "Name": "VM Operator",
+  "IsCustom": true,
+  "Description": "Start, stop and restart VMs without being able to delete them",
+  "Actions": [
+    "Microsoft.Compute/virtualMachines/read",
+    "Microsoft.Compute/virtualMachines/start/action",
+    "Microsoft.Compute/virtualMachines/restart/action",
+    "Microsoft.Compute/virtualMachines/deallocate/action",
+    "Microsoft.Resources/subscriptions/resourceGroups/read"
+  ],
+  "NotActions": [],
+  "DataActions": [],
+  "NotDataActions": [],
+  "AssignableScopes": [ "/subscriptions/&lt;sub-id-1&gt;", "/subscriptions/&lt;sub-id-2&gt;/resourceGroups/RG1" ]
+}</pre>
+<ul>
+  <li>Created in the portal (IAM → Add → <strong>Add custom role</strong>: from scratch, by <strong>cloning</strong> a role or pasting JSON), with <code>New-AzRoleDefinition -InputFile role.json</code> or <code>az role definition create --role-definition role.json</code>. Update: <code>Set-AzRoleDefinition</code> / <code>az role definition update</code>. It cannot be deleted while it has assignments.</li>
+  <li><strong>AssignableScopes:</strong> supports 4 valid scopes — at most <strong>one</strong> management group, subscriptions, resource groups, or individual resources (valid in JSON/CLI/PowerShell though not recommended); <strong>never</strong> root <code>"/"</code>. A role with <code>DataActions</code> cannot be assigned at a management group. Wildcards (<code>Microsoft.Compute/*/read</code>) are valid.</li>
+  <li>To discover operations: <code>Get-AzProviderOperation "Microsoft.Compute/virtualMachines/*"</code> or <code>az provider operation show --namespace Microsoft.Compute</code>. To start from a built-in role: <code>Get-AzRoleDefinition "Virtual Machine Contributor"</code> and export to JSON.</li>
+  <li>Typical case: "the team must be able to restart VMs but not delete or create them" → custom role (no built-in fits). "Minimal effort" + a built-in that fits → built-in.</li>
+</ul>
+<h2>5. Entra ID roles, Azure roles and elevation</h2>
+<table>
+  <colgroup>
+    <col style='width:10.22%'>
+    <col style='width:46.19%'>
+    <col style='width:43.6%'>
+  </colgroup>
+  <thead>
+    <tr><th></th><th>Microsoft Entra ID roles</th><th>Azure roles (RBAC)</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Scope</td><td>Tenant: users, groups, apps, licenses</td><td>Resources: management group, subscription, RG, resource</td></tr>
+    <tr><td>Examples</td><td>Global Administrator, User Administrator, Groups Administrator</td><td>Owner, Contributor, Reader, UAA</td></tr>
+    <tr><td>Where</td><td>Entra ID → Roles and administrators</td><td>Access control (IAM) at each scope</td></tr>
+    <tr><td>Relationship</td><td><strong>A Global Administrator is not Owner</strong> of anything in Azure</td><td>A subscription Owner does not manage users in Entra</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>Elevate access:</strong> Entra ID → Properties → "Access management for Azure resources" = <strong>Yes</strong> (only a Global Administrator can). It gets <strong>User Access Administrator at the root scope</strong> <strong><code>/</code></strong>, which lets it assign itself Owner on the Tenant Root Group, see all subscriptions or recover an orphaned subscription. Best practice: <strong>remove the elevation afterwards</strong> (set toggle back to No in the portal, or delete the UAA assignment at <code>"/"</code> via CLI/PowerShell). It is recorded in the Activity log as <code>Microsoft.Authorization/elevateAccess/action</code>.</li>
+  <li>Entra roles and Azure roles can be combined in the same person, but they are assigned in different places and neither implies the other.</li>
+</ul>
+<h2>6. Commands that show up</h2>
+<table>
+  <colgroup>
+    <col style='width:9.5%'>
+    <col style='width:41.73%'>
+    <col style='width:48.78%'>
+  </colgroup>
+  <thead>
+    <tr><th>Task</th><th>PowerShell (Az)</th><th>Azure CLI</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Assign role</td><td><code>New-AzRoleAssignment -SignInName ana@contoso.com -RoleDefinitionName Contributor -ResourceGroupName RG1</code> · to a group: <code>-ObjectId &lt;id&gt; -Scope /subscriptions/&lt;id&gt;</code></td><td><code>az role assignment create --assignee ana@contoso.com --role Contributor --resource-group RG1</code> · <code>--scope /subscriptions/&lt;id&gt;</code></td></tr>
+    <tr><td>List</td><td><code>Get-AzRoleAssignment -ResourceGroupName RG1</code> · <code>-SignInName ana@contoso.com -ExpandPrincipalGroups</code></td><td><code>az role assignment list --resource-group RG1 --include-inherited</code> · <code>az role assignment list --assignee ana@contoso.com --all --include-inherited --include-groups</code></td></tr>
+    <tr><td>Remove</td><td><code>Remove-AzRoleAssignment -SignInName ... -RoleDefinitionName ... -ResourceGroupName RG1</code></td><td><code>az role assignment delete --assignee ... --role ... --resource-group RG1</code></td></tr>
+    <tr><td>View a role</td><td><code>Get-AzRoleDefinition "Virtual Machine Contributor"</code> · <code>(Get-AzRoleDefinition Contributor).NotActions</code></td><td><code>az role definition list --name "Virtual Machine Contributor"</code></td></tr>
+    <tr><td>Custom role</td><td><code>New-AzRoleDefinition -InputFile role.json</code> · <code>Set-AzRoleDefinition -InputFile role.json</code></td><td><code>az role definition create --role-definition role.json</code> · <code>az role definition update ...</code></td></tr>
+    <tr><td>Provider operations</td><td><code>Get-AzProviderOperation "Microsoft.Storage/*"</code></td><td><code>az provider operation show --namespace Microsoft.Storage</code></td></tr>
+    <tr><td>Elevate access (GA)</td><td>Portal: Entra ID → Properties → toggle</td><td><code>az rest --method post --url "/providers/Microsoft.Authorization/elevateAccess?api-version=2016-07-01"</code></td></tr>
+    <tr><td>Remove the elevation</td><td><code>Remove-AzRoleAssignment -SignInName ga@contoso.com -RoleDefinitionName "User Access Administrator" -Scope "/"</code></td><td><code>az role assignment delete --assignee ga@contoso.com --role "User Access Administrator" --scope "/"</code></td></tr>
+  </tbody>
+</table>
+<h2>7. Decision tree</h2>
+<pre>What does the wording ask for?
+├─ Manage everything except access .................................... Contributor
+├─ Manage access without touching resources ........................... User Access Administrator
+├─ Assign roles only, least privilege ................................. Role Based Access Control Administrator
+├─ Manage VMs without touching the network ............................ Virtual Machine Contributor
+├─ Read blobs with an Entra identity .................................. Storage Blob Data Reader
+├─ Rotate storage keys and nothing else ............................... Storage Account Key Operator Service Role
+├─ View costs without seeing resources ................................ Cost Management Reader (or Billing Reader)
+├─ Restart VMs but not delete them (no built-in fits) ................. Custom role
+├─ Same role across many subscriptions ................................ Assign at the management group
+├─ Global Admin who cannot see the subscriptions ...................... Elevate access → UAA at "/"
+├─ User with a role and still "Authorization failed" .................. Propagation / scope / DataActions / deny assignment
+└─ Find out what permissions someone has on a resource ................ IAM → Check access</pre>
+<h2>8. Signals → answer</h2>
+<table>
+  <colgroup>
+    <col style='width:48.2%'>
+    <col style='width:51.8%'>
+  </colgroup>
+  <thead>
+    <tr><th>Wording</th><th>Answer</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>"least privilege", "manage VMs, cannot modify the virtual network"</td><td>Virtual Machine Contributor</td></tr>
+    <tr><td>"create and manage all resources, cannot grant access"</td><td>Contributor</td></tr>
+    <tr><td>"grant access to others, must not manage resources"</td><td>User Access Administrator</td></tr>
+    <tr><td>"delegate role assignments only"</td><td>Role Based Access Control Administrator</td></tr>
+    <tr><td>"read blob data using Microsoft Entra ID"</td><td>Storage Blob Data Reader</td></tr>
+    <tr><td>"Owner cannot see blobs in the portal"</td><td>Switch to key authentication, or add Storage Blob Data Reader</td></tr>
+    <tr><td>"Reader cannot view the storage account keys"</td><td>Correct: listKeys requires Contributor or Storage Account Key Operator</td></tr>
+    <tr><td>"same permissions on 20 subscriptions, minimal effort"</td><td>One assignment at the management group</td></tr>
+    <tr><td>"user has Reader on subscription and Contributor on RG"</td><td>Contributor on the RG, Reader elsewhere</td></tr>
+    <tr><td>"role assignment missing after moving the resource"</td><td>Resource-level assignments do not move: recreate them</td></tr>
+    <tr><td>"custom role cannot be assigned at management group"</td><td>It contains DataActions, or the MG is not in AssignableScopes</td></tr>
+    <tr><td>"cannot delete the custom role"</td><td>Remove its assignments first</td></tr>
+    <tr><td>"Global Administrator must manage all subscriptions"</td><td>Elevate access (toggle) → User Access Administrator at root</td></tr>
+    <tr><td>"Co-Administrator", "Service Administrator"</td><td>Retired classic roles: use Owner / Contributor</td></tr>
+    <tr><td>"which role assignments does the user have"</td><td>IAM → Check access / <code>az role assignment list --assignee ana@contoso.com --all --include-inherited --include-groups</code></td></tr>
+    <tr><td>"sign in to Windows VM with Entra credentials as admin"</td><td>Virtual Machine Administrator Login (+ AADLoginForWindows extension)</td></tr>
+    <tr><td>"temporary / just-in-time Owner on a subscription"</td><td>PIM for Azure resources (eligible assignment, P2)</td></tr>
+  </tbody>
+</table>
+<h2>9. Mistakes to avoid</h2>
+<ol>
+  <li>Believing that a more restrictive assignment at a lower scope "downgrades" permissions: permissions <strong>add up</strong>; only deny assignments subtract.</li>
+  <li>Confusing Global Administrator with Owner: without elevate access, a GA does not see subscriptions.</li>
+  <li>Granting Owner when Contributor is enough, or Contributor when a service role is enough (VM Contributor, Network Contributor).</li>
+  <li>Expecting Reader or Owner to read blobs with Entra ID: those are DataActions (Storage Blob Data *).</li>
+  <li>Putting the root <code>/</code> or several management groups in a custom role's AssignableScopes.</li>
+  <li>Forgetting that moving a resource loses its resource-level role assignments.</li>
+  <li>Choosing Co-Administrator or Service Administrator: they no longer exist.</li>
+  <li>Trying to delete a custom role with active assignments, or assigning a role with DataActions at a management group.</li>
+  <li>Leaving elevated access enabled after using it.</li>
+</ol>
+</body></html>

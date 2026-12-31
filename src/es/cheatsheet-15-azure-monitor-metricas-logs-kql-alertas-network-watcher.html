@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html><head><meta charset='utf-8'>
+<title>Cheatsheet AZ-104 — 15 · Azure Monitor: métricas, logs y KQL, alertas, Insights y Network Watcher</title>
+<link rel='stylesheet' href='../../styles/cheatsheet.css'>
+</head><body>
+<h1>Cheatsheet AZ-104 — 15 · Azure Monitor: métricas, logs y KQL, alertas, Insights y Network Watcher</h1>
+<h2>1. Mapa de Azure Monitor</h2>
+<table>
+  <colgroup>
+    <col style='width:11.37%'>
+    <col style='width:34.82%'>
+    <col style='width:23.02%'>
+    <col style='width:30.79%'>
+  </colgroup>
+  <thead>
+    <tr><th>Dato</th><th>Qué es</th><th>De dónde sale</th><th>Dónde se consulta</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Métricas de plataforma</strong></td><td>Series numéricas (CPU %, Disk IOPS, transacciones...) cada <strong>1 min</strong>, retenidas <strong>93 días</strong>, sin configurar nada</td><td>Todos los recursos</td><td><strong>Metrics explorer</strong> (agregación avg / min / max / sum / count, split por dimensión, pin a dashboard), alertas de métrica</td></tr>
+    <tr><td><strong>Métricas de guest OS</strong></td><td>Memoria, disco lógico, procesos dentro de la VM</td><td><strong>Azure Monitor Agent</strong> + Data Collection Rule (o Diagnostics extension a storage)</td><td>Metrics explorer, Log Analytics (<code>InsightsMetrics</code>, <code>Perf</code>)</td></tr>
+    <tr><td><strong>Activity log</strong></td><td>Plano de control: quién creó, borró, modificó, arrancó; Service Health, Policy, Autoscale, Security</td><td>Automático por suscripción, <strong>90 días</strong></td><td>Activity log blade; a Log Analytics (<code>AzureActivity</code>) con un diagnostic setting para retener más</td></tr>
+    <tr><td><strong>Resource logs</strong></td><td>Plano de datos del recurso (StorageBlobLogs, AppServiceHTTPLogs, NSG, Key Vault audit...)</td><td><strong>Diagnostic settings</strong> por recurso</td><td>Log Analytics, Storage, Event Hub</td></tr>
+    <tr><td><strong>Logs del SO</strong></td><td>Event logs, Syslog, contadores, ficheros</td><td>AMA + DCR</td><td><code>Event</code>, <code>Syslog</code>, <code>Perf</code></td></tr>
+    <tr><td><strong>Application Insights</strong></td><td>Telemetría de apps: requests, dependencias, excepciones, <strong>availability tests</strong>, Live Metrics</td><td>SDK / auto-instrumentación</td><td><code>AppRequests</code>, <code>AppExceptions</code>...; Application Map</td></tr>
+    <tr><td><strong>Insights</strong></td><td>Vistas listas: <strong>VM insights</strong> (Performance + Map; AMA + Dependency agent), <strong>Storage insights</strong>, <strong>Network insights</strong>, Container insights</td><td>Activación por recurso</td><td>Monitor → Insights</td></tr>
+  </tbody>
+</table>
+<h2>2. Diagnostic settings</h2>
+<table>
+  <colgroup>
+    <col style='width:22.16%'>
+    <col style='width:49.93%'>
+    <col style='width:27.91%'>
+  </colgroup>
+  <thead>
+    <tr><th>Destino</th><th>Para qué</th><th>Señal</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Log Analytics workspace</strong></td><td>Consultar con <strong>KQL</strong>, alertas de log, workbooks, Insights</td><td>"query", "correlate", "alert on log"</td></tr>
+    <tr><td><strong>Storage account</strong></td><td><strong>Archivo barato</strong> y retención larga (días por categoría o lifecycle)</td><td>"retain for 7 years", "audit archive"</td></tr>
+    <tr><td><strong>Event Hub</strong></td><td>Streaming a <strong>SIEM</strong> o terceros (Splunk, QRadar)</td><td>"third-party SIEM", "stream"</td></tr>
+    <tr><td><strong>Partner solution</strong></td><td>Datadog, Elastic...</td><td>—</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Hasta <strong>5 diagnostic settings</strong> por recurso; cada categoría solo una vez por destino. Categorías: logs (grupos <strong>allLogs</strong> / <strong>audit</strong> o categorías sueltas) y métricas. El <strong>Activity log</strong> se envía desde Monitor → Activity log → Export (diagnostic setting a nivel de suscripción).</li>
+  <li>Las VMs: el diagnostic setting solo cubre métricas de host; lo de <strong>dentro</strong> del SO necesita <strong>AMA + DCR</strong> (Log Analytics agent / MMA retirado en 2024). La <strong>DCR</strong> define qué recoger (contadores, event logs, Syslog, custom text / JSON, IIS) y a qué workspace; se asocia a VMs, VMSS o Arc; necesita <strong>managed identity</strong> en la VM.</li>
+</ul>
+<h2>3. Log Analytics y KQL</h2>
+<table>
+  <colgroup>
+    <col style='width:10.79%'>
+    <col style='width:89.21%'>
+  </colgroup>
+  <thead>
+    <tr><th>Aspecto</th><th>Detalle</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Workspace</strong></td><td>Región propia, recoge datos de <strong>cualquier suscripción y región</strong>; precio por GB ingerido (PAYG o <strong>commitment tiers</strong>) y por retención; <strong>daily cap</strong> para limitar coste</td></tr>
+    <tr><td><strong>Retención</strong></td><td>Default <strong>30 días</strong> (90 para <code>AzureActivity</code>, <code>Usage</code> y tablas de App Insights); analytics hasta <strong>730 días</strong>; <strong>total retention</strong> (long-term, consultable con search jobs) hasta <strong>12 años</strong>; por workspace o <strong>por tabla</strong></td></tr>
+    <tr><td><strong>Planes de tabla</strong></td><td><strong>Analytics</strong> (todo), <strong>Basic</strong> (barato, 30 días, consultas limitadas), <strong>Auxiliary</strong> (muy barato, logs voluminosos)</td></tr>
+    <tr><td><strong>Acceso</strong></td><td>Roles <strong>Log Analytics Reader / Contributor</strong>; modo <em>workspace-context</em> (todo el workspace) o <em>resource-context</em> (solo lo del recurso al que tienes acceso)</td></tr>
+    <tr><td>Tablas que caen</td><td><code>Heartbeat</code>, <code>Perf</code>, <code>Event</code>, <code>Syslog</code>, <code>InsightsMetrics</code>, <code>AzureActivity</code>, <code>AzureDiagnostics</code>, <code>AzureMetrics</code>, <code>SecurityEvent</code>, <code>StorageBlobLogs</code>, <code>AppRequests</code>, <code>Update</code> (heredada; sustituida por <strong>Azure Update Manager</strong> + Azure Resource Graph <code>patchassessmentresources</code>)</td></tr>
+  </tbody>
+</table>
+<pre>Heartbeat | where TimeGenerated &gt; ago(1h) | summarize LastBeat = max(TimeGenerated) by Computer   // VMs que reportan
+Perf | where ObjectName == "Processor" and CounterName == "% Processor Time"
+     | summarize avg(CounterValue) by Computer, bin(TimeGenerated, 5m) | render timechart
+Event | where EventLevelName == "Error" and TimeGenerated &gt; ago(24h) | summarize count() by Computer, Source | top 10 by count_
+AzureActivity | where OperationNameValue has "delete" and ActivityStatusValue == "Success"
+              | project TimeGenerated, Caller, ResourceGroup, OperationNameValue
+InsightsMetrics | where Name == "AvailableMB" | summarize min(Val) by Computer                    // memoria libre (VM insights)
+StorageBlobLogs | where StatusCode &gt;= 400 | summarize count() by StatusText, bin(TimeGenerated, 1h)
+search "vm-sql01" | where TimeGenerated &gt; ago(1d) | distinct $table                              // en qué tablas aparece</pre>
+<ul>
+  <li>Operadores: <code>where</code> (filtra), <code>project</code> (columnas), <code>extend</code> (calcula), <code>summarize ... by</code> (agrupa; <code>count()</code>, <code>avg()</code>, <code>max()</code>, <code>dcount()</code>), <code>bin()</code> (buckets de tiempo), <code>sort by</code> / <code>order by</code>, <code>top N by</code>, <code>take</code> / <code>limit</code>, <code>distinct</code>, <code>join</code>, <code>parse</code>, <code>render</code>, <code>let</code>. Tiempo: <code>ago(1h)</code>, <code>between</code>, <code>startofday()</code>. Comparación de texto: <code>==</code> exacta, <code>=~</code> sin mayúsculas, <code>has</code> (palabra, rápido), <code>contains</code> (subcadena), <code>startswith</code>. Guardar: <strong>queries</strong>, <strong>functions</strong>, <strong>workbooks</strong>.</li>
+</ul>
+<h2>4. Alertas</h2>
+<table>
+  <colgroup>
+    <col style='width:12.95%'>
+    <col style='width:25.9%'>
+    <col style='width:38.42%'>
+    <col style='width:22.73%'>
+  </colgroup>
+  <thead>
+    <tr><th>Tipo de regla</th><th>Señal</th><th>Cómo evalúa</th><th>Cuándo</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Metric</strong></td><td>Métrica de plataforma, guest o custom</td><td>Cada <strong>1 min</strong>; ventana de agregación (p. ej. 5 min), umbral <strong>estático</strong> o <strong>dinámico</strong> (ML); una regla para <strong>varios recursos</strong> del mismo tipo y región; <strong>stateful</strong> (se resuelve tras 3 evaluaciones OK)</td><td>"CPU &gt; 80 % for 5 minutes", near real-time</td></tr>
+    <tr><td><strong>Log search</strong></td><td>Consulta <strong>KQL</strong> en el workspace</td><td>Alertas agregadas (1 min–1 día; condición por <strong>número de resultados</strong> o <strong>medida</strong>; <strong>split by dimensions</strong>) exigen tablas <strong><code>Analytics</code></strong>; las tablas <strong><code>Basic</code> SÍ se admiten con Simple log alerts</strong> (fila a fila, eval. cada 1 min); las tablas <strong><code>Auxiliary</code></strong> no soportan alertas</td><td>"event ID 4625 more than 5 times", "service stopped"</td></tr>
+    <tr><td><strong>Activity log</strong></td><td>Operaciones de control (Administrative), <strong>Service Health</strong>, <strong>Resource Health</strong>, Policy, Autoscale, Security</td><td><strong>Stateless</strong>: cada evento dispara; filtro por operación y estado</td><td>"when a VM is deleted", "planned maintenance in West Europe", "resource became unavailable"</td></tr>
+    <tr><td><strong>Smart detection / Prometheus</strong></td><td>App Insights anomalías / métricas Prometheus</td><td>—</td><td>Apps / AKS</td></tr>
+  </tbody>
+</table>
+<table>
+  <colgroup>
+    <col style='width:11.22%'>
+    <col style='width:88.78%'>
+  </colgroup>
+  <thead>
+    <tr><th>Pieza</th><th>Detalle</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Regla</strong></td><td>Scope (recurso, RG, suscripción) + señal y condición + <strong>severidad 0 (crítica) - 4 (verbose)</strong> + acciones + nombre; roles <strong>Monitoring Contributor</strong> (crear) / <strong>Monitoring Reader</strong> (ver); las alertas disparadas se guardan <strong>30 días</strong></td></tr>
+    <tr><td><strong>Action group</strong></td><td>Reutilizable, <strong>global</strong>, hasta <strong>5 por regla</strong>: notificaciones <strong>email</strong>, <strong>SMS</strong>, <strong>push</strong> (app Azure), <strong>voz</strong>, <strong>Email Azure Resource Manager role</strong> (Owner, Contributor, Reader, Monitoring Contributor / Reader de la suscripción); acciones <strong>Automation runbook</strong>, <strong>Azure Function</strong>, <strong>Logic App</strong>, <strong>Event Hub</strong>, <strong>ITSM</strong>, <strong>webhook</strong> / <strong>secure webhook</strong> (Entra ID); <strong>common alert schema</strong>; rate limiting en SMS / email / voz</td></tr>
+    <tr><td><strong>Alert processing rules</strong></td><td>Se aplican a las alertas ya disparadas en un ámbito: <strong>suprimir notificaciones de action groups</strong> (ventana de mantenimiento, por horario — <strong>las alertas se siguen disparando y registrando en el historial del portal!</strong>) o <strong>añadir action groups</strong> a todo un RG / suscripción sin tocar cada regla</td></tr>
+    <tr><td><strong>Estados</strong></td><td><em>User response</em>: New → Acknowledged → Closed · <em>Monitor condition</em>: Fired / Resolved (stateful)</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>"Notify the team when the VM is deleted" → activity log alert (Administrative, Delete Virtual Machine, Succeeded). "Get notified of Azure outages in my region" → <strong>Service Health alert</strong> con action group. "Run a runbook when CPU is high" → metric alert + action group con Automation runbook. "Stop emails during the maintenance window" → alert processing rule. "Alert on a KQL result" → log search alert. "The VM alert must also apply to new VMs in the RG" → metric alert con scope en el <strong>resource group</strong> (multi-recurso).</li>
+</ul>
+<h2>5. Insights y Network Watcher</h2>
+<table>
+  <colgroup>
+    <col style='width:24.46%'>
+    <col style='width:49.35%'>
+    <col style='width:26.19%'>
+  </colgroup>
+  <thead>
+    <tr><th>Herramienta</th><th>Qué hace</th><th>Requisitos / detalle</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>VM insights</strong></td><td>Performance (CPU, memoria, disco, red) y <strong>Map</strong> (procesos y conexiones)</td><td>AMA + <strong>Dependency agent</strong>; tabla <code>InsightsMetrics</code>; una DCR dedicada</td></tr>
+    <tr><td><strong>Storage insights</strong></td><td>Transacciones, latencia, disponibilidad, capacidad por cuenta; errores</td><td>Métricas gratis; logs con diagnostic settings (<code>StorageBlobLogs</code>...)</td></tr>
+    <tr><td><strong>Network insights</strong></td><td>Topología, salud de LB / App Gateway / gateways, <strong>Connection monitor</strong>, Traffic analytics</td><td>Network Watcher</td></tr>
+    <tr><td><strong>Connection monitor</strong></td><td>Pruebas <strong>continuas</strong> desde VMs (extensión Network Watcher) o Arc hacia VM, IP, FQDN o URL con TCP / ICMP / HTTP; métricas <strong>% checks failed</strong> y <strong>round-trip time</strong>; alertas</td><td>Sustituye a Network Performance Monitor (NPM) y Connection Monitor (classic)</td></tr>
+    <tr><td><strong>IP flow verify</strong> / <strong>NSG diagnostics</strong> / <strong>Next hop</strong> / <strong>Effective security rules</strong></td><td>Diagnóstico puntual de NSG y rutas</td><td>Cheatsheet 12</td></tr>
+    <tr><td><strong>Connection troubleshoot</strong></td><td>Prueba puntual origen → destino con saltos y latencia</td><td>Extensión Network Watcher en el origen</td></tr>
+    <tr><td><strong>Packet capture</strong></td><td>Captura pcap en VM / VMSS con filtros y límite (5 h), a storage o disco</td><td>Extensión</td></tr>
+    <tr><td><strong>VPN troubleshoot</strong></td><td>Diagnóstico de gateways y conexiones</td><td>Logs a storage</td></tr>
+    <tr><td><strong>Flow logs</strong> + <strong>Traffic analytics</strong></td><td>Registro de flujos de <strong>VNet</strong> (creación de nuevos <strong>NSG flow logs</strong> bloqueada desde el <strong>30 de junio de 2025</strong>; retirada total el 30 sept. 2027) y análisis en Log Analytics</td><td>Storage account + workspace</td></tr>
+    <tr><td>Límites</td><td><strong>1 Network Watcher por región y suscripción</strong> (RG <code>NetworkWatcherRG</code>), se habilita solo al crear una VNet; 100 connection monitors por región</td><td>—</td></tr>
+  </tbody>
+</table>
+<h2>6. Comandos que caen</h2>
+<table>
+  <colgroup>
+    <col style='width:8.06%'>
+    <col style='width:44.6%'>
+    <col style='width:47.34%'>
+  </colgroup>
+  <thead>
+    <tr><th>Tarea</th><th>PowerShell (Az.Monitor / Az.OperationalInsights / Az.Network)</th><th>Azure CLI</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Workspace</td><td><code>New-AzOperationalInsightsWorkspace -ResourceGroupName RG1 - Name law1 -Location westeurope -Sku PerGB2018 -RetentionInDays 90</code> · <code>Set-AzOperationalInsightsWorkspace -RetentionInDays 365</code> · <code>Update-AzOperationalInsightsTable -TableName Event - RetentionInDays 30 -TotalRetentionInDays 730</code></td><td><code>az monitor log-analytics workspace create -g RG1 -n law1 --retention-time 90</code> · <code>az monitor log-analytics workspace update --retention-time 365</code> · <code>az monitor log-analytics workspace table update -n Event --retention-time 30 --total-retention-time 730</code></td></tr>
+    <tr><td>Consultar</td><td><code>Invoke-AzOperationalInsightsQuery -WorkspaceId &lt;workspace-guid&gt; -Query "&lt;consulta KQL&gt;"</code> (GUID CustomerId, <strong>no</strong> ARM Resource ID)</td><td><code>az monitor log-analytics query -w &lt;workspace-guid&gt; --analytics-query "&lt;consulta KQL&gt;"</code> (GUID CustomerId, <strong>no</strong> ARM Resource ID)</td></tr>
+    <tr><td>Diagnostic setting</td><td><code>New-AzDiagnosticSetting -Name ds1 -ResourceId &lt;id&gt; - WorkspaceId &lt;law id&gt; -Log (New-AzDiagnosticSettingLogSettingsObject -CategoryGroup allLogs - Enabled $true) -Metric (New-AzDiagnosticSettingMetricSettingsObject -Category AllMetrics - Enabled $true)</code></td><td><code>az monitor diagnostic-settings create -n ds1 --resource &lt;id&gt; --workspace &lt;law id&gt; --logs '[{"categoryGroup":"allLogs","enabled":true}]' --metrics '[{"category":"AllMetrics","enabled":true}]'</code> · a storage: <code>--storage-account st1</code> · a Event Hub: <code>--event-hub eh1 --event-hub-rule &lt;auth rule id&gt;</code></td></tr>
+    <tr><td>Activity log</td><td><code>Get-AzActivityLog -ResourceGroupName RG1 -StartTime (Get-Date).AddDays(-1)</code> (antes <code>Get-AzLog</code>)</td><td><code>az monitor activity-log list -g RG1 --offset 1d --query "[]. {op:operationName.value, who:caller}"</code></td></tr>
+    <tr><td>Action group</td><td><code>$email = New-AzActionGroupEmailReceiverObject -Name ops - EmailAddress ops@contoso.com; New-AzActionGroup - ResourceGroupName RG1 -Name ag1 -ShortName ag1 -Location global -EmailReceiver $email</code></td><td><code>az monitor action-group create -g RG1 -n ag1 --short-name ag1 --action email ops ops@contoso.com --action sms oncall 34 600000000</code></td></tr>
+    <tr><td>Alerta de métrica</td><td><code>$cond = New-AzMetricAlertRuleV2Criteria -MetricName "Percentage CPU" -TimeAggregation Average -Operator GreaterThan -Threshold 80; Add-AzMetricAlertRuleV2 -Name cpu80 -ResourceGroupName RG1 -TargetResourceId &lt;vm id&gt; -Condition $cond -WindowSize 00:05:00 -Frequency 00:01:00 -Severity 2 - ActionGroupId &lt;ag id&gt;</code></td><td><code>az monitor metrics alert create -n cpu80 -g RG1 --scopes &lt;vm id&gt; - -condition "avg Percentage CPU &gt; 80" --window-size 5m --evaluation-frequency 1m --severity 2 --action &lt;ag id&gt;</code></td></tr>
+    <tr><td>Alerta de log</td><td><code>New-AzScheduledQueryRule -Name errs -ResourceGroupName RG1 - Location westeurope -Scope &lt;law id&gt; -CriterionAllOf (New-AzScheduledQueryRuleConditionObject -Query '&lt;consulta KQL&gt;' - TimeAggregation Count -Operator GreaterThan -Threshold 5) - WindowSize 00:15:00 -EvaluationFrequency 00:05:00 -Severity 2 -ActionGroupResourceId &lt;ag id&gt;</code></td><td><code>az monitor scheduled-query create -n errs -g RG1 --scopes &lt;law id&gt; --condition "count 'Placeholder_1' &gt; 5" --condition-query Placeholder_1="&lt;consulta KQL&gt;" --window-size 15m --evaluation-frequency 5m --severity 2 --action-groups &lt;ag id&gt;</code></td></tr>
+    <tr><td>Alerta de activity log</td><td><code>New-AzActivityLogAlert -Name vmdel -ResourceGroupName RG1 - Scope /subscriptions/&lt;id&gt; -Condition (New-AzActivityLogAlertAlertRuleAnyOfOrLeafConditionObject -Equal Administrative -Field category),(... -Equal Microsoft.Compute/virtualMachines/delete -Field operationName) -Action (New-AzActivityLogAlertActionGroupObject -Id &lt;ag id&gt;)</code></td><td><code>az monitor activity-log alert create -n vmdel -g RG1 --scope /subscriptions/&lt;id&gt; --condition category=Administrative and operationName=Microsoft.Compute/virtualMachines/delete --action-group &lt;ag id&gt;</code></td></tr>
+    <tr><td>AMA y DCR</td><td><code>Set-AzVMExtension -Publisher Microsoft.Azure.Monitor - ExtensionType AzureMonitorWindowsAgent -Name AMA - EnableAutomaticUpgrade $true ...</code> · <code>New-AzDataCollectionRule</code> · <code>New-AzDataCollectionRuleAssociation -TargetResourceId &lt;vm id&gt; -DataCollectionRuleId &lt;dcr id&gt; -AssociationName a1</code></td><td><code>az vm extension set -n AzureMonitorWindowsAgent --publisher Microsoft.Azure.Monitor --vm-name vm1 -g RG1 --enable-auto-upgrade true</code> · <code>az monitor data-collection rule create ... --rule-file dcr.json</code> · <code>az monitor data-collection rule association create -n a1 --rule-id &lt;dcr id&gt; --resource &lt;vm id&gt;</code></td></tr>
+    <tr><td>Network Watcher</td><td><code>Get-AzNetworkWatcher</code> · <code>New-AzNetworkWatcherConnectionMonitor</code> · <code>New-AzNetworkWatcherPacketCapture -NetworkWatcher $nw - TargetVirtualMachineId &lt;id&gt; -PacketCaptureName pc1 - StorageAccountId &lt;id&gt; -TimeLimitInSeconds 300</code> · <code>Test-AzNetworkWatcherIPFlow</code> · <code>Get-AzNetworkWatcherNextHop</code></td><td><code>az network watcher configure -l westeurope --enabled true</code> · <code>az network watcher connection-monitor create</code> · <code>az network watcher packet-capture create -g RG1 --vm vm1 -n pc1 --storage-account st1 --time-limit 300</code> · <code>az network watcher test-connectivity --source-resource vm1 --dest-address www.contoso.com --dest-port 443</code> · <code>az network watcher flow-log create -l westeurope -n fl1 -g RG1 --vnet vnet1 --storage-account st1 --workspace law1 --traffic-analytics true</code></td></tr>
+  </tbody>
+</table>
+<h2>7. Árbol de decisión</h2>
+<pre>¿Qué pide el enunciado?
+├─ Ver CPU / IOPS de un recurso ahora mismo ............................ Metrics explorer (métricas de plataforma)
+├─ Memoria libre o disco lógico de una VM .............................. AMA + DCR (guest metrics) o VM insights
+├─ Quién borró un recurso .............................................. Activity log (90 días) → a Log Analytics para más
+├─ Retener logs de auditoría barato durante años ....................... Diagnostic setting → Storage account
+├─ Enviar logs a un SIEM externo ....................................... Diagnostic setting → Event Hub
+├─ Consultar y correlacionar con KQL ................................... Diagnostic setting → Log Analytics
+├─ Retención de 2 años consultable / 7 años total ...................... Workspace o tabla: analytics 730 d + total retention
+├─ Alerta "CPU &gt; 80 % 5 min" en todas las VMs del RG ................... Metric alert con scope RG
+├─ Alerta por texto en el log de eventos ............................... Log search alert (KQL)
+├─ Alerta cuando se borra / modifica un recurso ........................ Activity log alert (Administrative)
+├─ Avisar de incidencias de Azure en mi región ......................... Service Health alert
+├─ Ejecutar un runbook / función al dispararse ......................... Action group (Automation runbook / Function)
+├─ Silenciar alertas en la ventana de mantenimiento .................... Alert processing rule (suppress)
+├─ Mapa de procesos y dependencias de una VM ........................... VM insights (Map)
+├─ Vigilar latencia VM → servicio de forma continua .................... Connection monitor
+└─ Capturar paquetes de una VM ......................................... Network Watcher packet capture</pre>
+<h2>8. Señales → respuesta</h2>
+<table>
+  <colgroup>
+    <col style='width:45.32%'>
+    <col style='width:54.68%'>
+  </colgroup>
+  <thead>
+    <tr><th>Enunciado</th><th>Respuesta</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>"metrics older than 93 days"</td><td>Enviarlas a Log Analytics (diagnostic setting, AllMetrics)</td></tr>
+    <tr><td>"activity log for 1 year"</td><td>Diagnostic setting del Activity log a Log Analytics (retención) o Storage</td></tr>
+    <tr><td>"memory usage of the VM in Metrics"</td><td>Guest metrics: AMA + DCR (o VM insights)</td></tr>
+    <tr><td>"Log Analytics agent / MMA"</td><td>Retirado: migrar a Azure Monitor Agent + DCR</td></tr>
+    <tr><td>"collect IIS logs / custom log file"</td><td>DCR con custom text logs</td></tr>
+    <tr><td>"query logs from VMs in several subscriptions"</td><td>Un workspace central (recoge de cualquier suscripción)</td></tr>
+    <tr><td>"users should see only logs of their resources"</td><td>Resource-context access (permiso en el recurso)</td></tr>
+    <tr><td>"reduce ingestion cost for verbose logs"</td><td>Tabla Basic / Auxiliary, daily cap, commitment tier</td></tr>
+    <tr><td>"keep audit logs for 10 years"</td><td>Total retention (hasta 12 años) o archivo en Storage</td></tr>
+    <tr><td>"alert when VM CPU &gt; 80 % for 10 minutes"</td><td>Metric alert, aggregation granularity 10 min, average &gt; 80</td></tr>
+    <tr><td>"alert that also applies to VMs created later"</td><td>Scope en RG / suscripción (multi-recurso)</td></tr>
+    <tr><td>"alert when Windows service stops"</td><td>Log search alert sobre <code>Event</code> (ID 7036)</td></tr>
+    <tr><td>"alert when a resource group is deleted"</td><td>Activity log alert, operación delete</td></tr>
+    <tr><td>"notify Owners of the subscription"</td><td>Email Azure Resource Manager role = Owner en el action group</td></tr>
+    <tr><td>"same action group for 50 alert rules without editing each"</td><td>Alert processing rule que añade el action group</td></tr>
+    <tr><td>"no alerts during the weekly maintenance"</td><td>Alert processing rule de supresión con recurrencia</td></tr>
+    <tr><td>"alert severity for a critical outage"</td><td>Sev 0</td></tr>
+    <tr><td>"test connectivity continuously from VM to on-prem SQL"</td><td>Connection monitor (TCP 1433)</td></tr>
+    <tr><td>"capture traffic on the VM for support"</td><td>Packet capture (extensión Network Watcher)</td></tr>
+    <tr><td>"Network Watcher not available in the region"</td><td>Habilitarlo (uno por región y suscripción)</td></tr>
+  </tbody>
+</table>
+<h2>9. Errores a evitar</h2>
+<ol>
+  <li>Buscar memoria o disco lógico en las métricas de plataforma de una VM: hace falta agente.</li>
+  <li>Enviar a Storage lo que luego hay que consultar con KQL (o a Log Analytics lo que solo hay que archivar barato).</li>
+  <li>Seguir con el Log Analytics agent (MMA) o la extensión de diagnóstico para logs del SO.</li>
+  <li>Pensar que el Activity log dura más de 90 días sin exportarlo.</li>
+  <li>Crear una alerta de métrica por VM cuando una sola con scope de RG cubre las nuevas.</li>
+  <li>Usar una alerta de log para "VM deleted" (es Activity log) o una de métrica para texto del event log (es log search).</li>
+  <li>Editar 50 reglas para añadir un action group en lugar de una alert processing rule.</li>
+  <li>Olvidar la extensión de Network Watcher para packet capture / connection troubleshoot / Connection monitor.</li>
+</ol>
+</body></html>
