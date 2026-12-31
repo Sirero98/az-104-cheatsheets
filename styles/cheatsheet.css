@@ -1,0 +1,109 @@
+@page {
+  size: A4;
+  margin: 11mm 12.5mm 13mm 12.5mm;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  font-family: Verdana, Arial, sans-serif;
+  font-size: 7.12pt;
+  line-height: 1.27;
+  color: #1a1a1a;
+  margin: 0;
+  padding: 0;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+h1 {
+  font-size: 13.2pt;
+  font-weight: bold;
+  color: #0b3d91;
+  border-bottom: 1.5pt solid #0b3d91;
+  padding-bottom: 3.0pt;
+  margin: 0 0 6.5pt 0;
+  line-height: 1.23;
+}
+h2 {
+  font-size: 9.8pt;
+  font-weight: bold;
+  color: #0b3d91;
+  border-left: 2.25pt solid #2e75d6;
+  padding-left: 5pt;
+  margin: 7.0pt 0 3.3pt 0;
+  line-height: 1.2;
+  break-inside: avoid;
+  page-break-inside: avoid;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+strong, b {
+  color: #0b2a5c;
+  font-weight: bold;
+}
+p {
+  margin: 2.8pt 0;
+  line-height: 1.29;
+}
+ul, ol {
+  margin: 2.8pt 0;
+  padding-left: 13pt;
+}
+li {
+  margin: 1.85pt 0;
+  line-height: 1.27;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+  font-size: 5.98pt;
+  line-height: 1.24;
+  margin: 3.1pt 0;
+}
+thead {
+  display: table-header-group;
+}
+tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+th {
+  background-color: #dce6f5;
+  color: #0b2a5c;
+  font-weight: bold;
+  text-align: left;
+  border: 0.75pt solid #b8c4d6;
+  padding: 1.85pt 3.3pt;
+  vertical-align: top;
+}
+td {
+  border: 0.75pt solid #b8c4d6;
+  padding: 1.85pt 3.3pt;
+  vertical-align: top;
+}
+tbody tr:nth-child(even) td {
+  background-color: #f5f8fc;
+}
+pre {
+  background-color: #f2f4f7;
+  border: 0.75pt solid #dfe4ec;
+  border-radius: 2pt;
+  padding: 4.0pt 6.0pt;
+  margin: 3.8pt 0;
+  font-family: Menlo, Monaco, monospace;
+  font-size: 6pt;
+  line-height: 1.38;
+  color: #1a1a1a;
+  white-space: pre-wrap;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+code {
+  font-family: Menlo, Monaco, monospace;
+  font-size: 0.95em;
+}
+pre code {
+  font-size: 1em;
+}

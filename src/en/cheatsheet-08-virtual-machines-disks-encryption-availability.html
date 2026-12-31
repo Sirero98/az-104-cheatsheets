@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html><head><meta charset='utf-8'>
+<title>Cheatsheet AZ-104 — 08 · Virtual machines: creation, sizes, disks, encryption, moving and availability</title>
+<link rel='stylesheet' href='../../styles/cheatsheet.css'>
+</head><body>
+<h1>Cheatsheet AZ-104 — 08 · Virtual machines: creation, sizes, disks, encryption, moving and availability</h1>
+<h2>1. Creating a VM: what each tab decides</h2>
+<table>
+  <colgroup>
+    <col style='width:10.07%'>
+    <col style='width:48.2%'>
+    <col style='width:41.73%'>
+  </colgroup>
+  <thead>
+    <tr><th>Tab</th><th>Decisions</th><th>Exam details</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Basics</strong></td><td>Image (Marketplace, <strong>Azure Compute Gallery</strong>, your own VHD), <strong>size</strong>, <strong>zone</strong> or availability set, user and authentication (SSH / password), inbound ports</td><td>Gen 1 vs <strong>Gen 2</strong> (UEFI, OS disks &gt; 2 TiB). <strong>Trusted Launch</strong> (Secure Boot + vTPM, default for Gen 2) requires <strong>Azure Compute Gallery</strong> (classic managed images unsupported) and <strong>Enhanced Backup policy</strong>, and recommends <strong>Encryption at Host</strong> over retiring ADE (<strong>Sept. 15, 2028</strong>)</td></tr>
+    <tr><td><strong>Disks</strong></td><td>OS disk type, encryption, data disks, "Delete with VM"</td><td>Premium SSD requires a size with <strong>"s"</strong> (e.g. D4<strong>s</strong>_v5)</td></tr>
+    <tr><td><strong>Networking</strong></td><td>VNet, subnet, <strong>public IP</strong>, NSG (on the NIC), load balancer</td><td>An NSG on the NIC and another on the subnet are both evaluated. No public IP → Bastion</td></tr>
+    <tr><td><strong>Management</strong></td><td>Identity (managed identity), <strong>Entra login</strong>, auto-shutdown, <strong>backup</strong>, patch orchestration, hotpatch</td><td>"Sign in with Entra credentials" is enabled here (extension + Virtual Machine Administrator / User Login role)</td></tr>
+    <tr><td><strong>Monitoring</strong></td><td><strong>Boot diagnostics</strong> (managed or your own account), guest OS metrics, alerts</td><td>Serial console needs boot diagnostics</td></tr>
+    <tr><td><strong>Advanced</strong></td><td>Extensions, <strong>custom data / user data</strong> (<code>cloud-init</code>), VM applications, dedicated host, proximity placement group, capacity reservation</td><td>Custom data &amp; user data work on <strong>Windows and Linux</strong> (first boot / IMDS); <code>cloud-init</code> auto-execution is <strong>Linux only</strong></td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Creation generates <strong>VM, OS disk, NIC, public IP, NSG</strong> and, if none exists, a VNet. Deleting the VM <strong>does not delete</strong> the NIC, disks or PIP unless "Delete with VM" is checked. <strong>VM names</strong>: 15 characters on Windows, 64 on Linux; a VM cannot be <strong>renamed</strong> (recreate it).</li>
+  <li><strong>Images:</strong> Marketplace (some with a paid plan) · <strong>Azure Compute Gallery</strong> (image definitions with <strong>versions</strong>, generalized (sysprep / <code>waagent -deprovision</code>) or <strong>specialized</strong>, replicated to several regions and shareable with other tenants or the community) · managed image (one region, no versions) · <strong>VM Image Builder</strong> to build them. For "deploy 50 identical VMs in 3 regions from a custom image" → Compute Gallery.</li>
+  <li><strong>Sizes:</strong> family by letter: <strong>B</strong> burstable (credits; dev/test), <strong>D</strong> general purpose, <strong>E</strong> memory, <strong>F</strong> CPU, <strong>L</strong> local storage, <strong>M</strong> huge memory, <strong>N</strong> GPU, <strong>H</strong> HPC. Suffixes: <strong>s</strong> Premium Storage, <strong>a</strong> AMD, <strong>p</strong> ARM, <strong>d</strong> local temp disk, <strong>l</strong> low memory, <strong>m</strong> more memory, <strong>i</strong> isolated, <strong>v5</strong> generation. <strong>vCPU quota per family and region</strong> → "QuotaExceeded" is fixed by requesting an increase, not by changing subscription.</li>
+  <li><strong>Resizing:</strong> the VM <strong>restarts</strong>; if the new size is not listed it is not available in the current cluster → <strong>Stop (deallocate)</strong> and check again; in an <strong>availability set</strong> you may have to deallocate <strong>all</strong> the VMs in the set. Windows cannot go from a size with a temp disk to one without (Linux can). The <strong>temp disk</strong> contents are lost.</li>
+</ul>
+<h2>2. Disks</h2>
+<table>
+  <colgroup>
+    <col style='width:10.65%'>
+    <col style='width:44.89%'>
+    <col style='width:10.5%'>
+    <col style='width:6.04%'>
+    <col style='width:27.91%'>
+  </colgroup>
+  <thead>
+    <tr><th>Type</th><th>Purpose</th><th>Max IOPS / MB/s</th><th>Max size</th><th>OS disk</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Standard HDD</strong></td><td>Backup, dev/test, low access</td><td>2,000 / 500</td><td>32 TiB</td><td>Yes (<strong>to be retired</strong> as OS disk in Sept. 2028)</td></tr>
+    <tr><td><strong>Standard SSD</strong></td><td>Web, light apps, consistency</td><td>6,000 / 750</td><td>32 TiB</td><td>Yes</td></tr>
+    <tr><td><strong>Premium SSD</strong></td><td>Production, low latency; fixed <strong>P1-P80</strong> sizes, bursting, performance tiers (bump P30 → P40 without resizing)</td><td>20,000 / 900</td><td>32 TiB</td><td>Yes (needs an "s" VM)</td></tr>
+    <tr><td><strong>Premium SSD v2</strong></td><td>Production with adjustable IOPS and throughput <strong>without changing the size</strong>, and cheaper</td><td>80,000 / 2,000</td><td>64 TiB</td><td><strong>No</strong>; data only; <strong>zonal</strong>; no host caching; not in Compute Gallery</td></tr>
+    <tr><td><strong>Ultra Disk</strong></td><td>SAP HANA, top-tier databases; IOPS and MB/s configurable on the fly</td><td>400,000 / 10,000</td><td>64 TiB</td><td><strong>No</strong>; data only; no caching; <strong>not in availability sets</strong>; LRS only</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Roles: <strong>OS</strong> (Windows 127 GiB by default, up to 4 TiB), <strong>temporary</strong> (D: / <code>/dev/sdb</code>, <strong>lost</strong> on deallocate, resize or redeploy: never data), <strong>data</strong> (maximum number depends on the VM size). <strong>Host caching</strong>: None / ReadOnly / ReadWrite (default OS ReadWrite, data ReadOnly; None for Ultra and v2).</li>
+  <li>Operations: <strong>attach</strong> new or existing (a disk on only one VM except <strong>shared disks</strong> for clusters), <strong>detach</strong>, <strong>expand</strong> (never shrink; data disks online in many cases, OS with the VM deallocated), <strong>change type</strong> Standard ↔ Premium (VM <strong>deallocated</strong>; to v2 / Ultra only by creating a new one), <strong>snapshot</strong> (full or <strong>incremental</strong>, copied to another region; create a disk or VM from it), <strong>swap OS disk</strong>, <strong>export</strong> via SAS, <strong>managed image</strong>. A disk must be in the <strong>same region and zone</strong> as the VM.</li>
+</ul>
+<table>
+  <colgroup>
+    <col style='width:19.71%'>
+    <col style='width:19.42%'>
+    <col style='width:19.14%'>
+    <col style='width:41.73%'>
+  </colgroup>
+  <thead>
+    <tr><th>Encryption</th><th>What it encrypts</th><th>Keys</th><th>Requirements</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>SSE with platform-managed keys</strong> (default, always)</td><td>OS and data at rest</td><td>Microsoft</td><td>None</td></tr>
+    <tr><td><strong>SSE with customer-managed keys</strong></td><td>OS and data</td><td>Your Key Vault via <strong>Disk Encryption Set</strong></td><td>Key Vault with soft delete and purge protection; the DES needs access to the key</td></tr>
+    <tr><td><strong>Encryption at host</strong> (recommended)</td><td>OS, data, <strong>temp disk and caches</strong>, and VM ↔ storage traffic</td><td>Platform or CMK (DES)</td><td>Register the <code>EncryptionAtHost</code> feature in the subscription, <strong>VM deallocated</strong> to enable it, compatible sizes, <strong>incompatible with ADE</strong> on the same VM</td></tr>
+    <tr><td><strong>Azure Disk Encryption (ADE)</strong></td><td>Inside the VM with <strong>BitLocker</strong> / <strong>dm-crypt</strong>; OS, data and temp</td><td><strong>Key Vault</strong> (+ optional KEK), "Enabled for disk encryption"</td><td>Uses VM CPU; not on Basic/A-series or with &lt; 2 GB RAM; no custom Linux images; <strong>to be retired Sept. 15, 2028</strong> → migrate to encryption at host</td></tr>
+    <tr><td><strong>Confidential disk encryption</strong></td><td>OS disk bound to the vTPM</td><td>DES</td><td>Confidential VMs only (DCasv5 / ECasv5)</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>"Encrypt the temp disk and caches with minimal effort" → encryption at host. "Keys must be in our Key Vault" → CMK (DES) or ADE. "Defender says disk encryption unhealthy" → enable encryption at host or ADE.</li>
+</ul>
+<h2>3. Availability and SLA</h2>
+<table>
+  <colgroup>
+    <col style='width:12.09%'>
+    <col style='width:32.09%'>
+    <col style='width:18.71%'>
+    <col style='width:37.12%'>
+  </colgroup>
+  <thead>
+    <tr><th>Option</th><th>What it is</th><th>SLA</th><th>Rules</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Single VM</strong></td><td>No redundancy</td><td>99.9 % Premium SSD / Premium SSD v2 / Ultra · 99.5 % Standard SSD · 95 % Standard HDD</td><td><strong>All attached disks</strong> (OS <strong>and every data disk</strong>) must meet the tier; the <strong>lowest-tier disk</strong> attached sets the VM's SLA</td></tr>
+    <tr><td><strong>Availability set</strong></td><td>Spreads VMs across <strong>fault domains</strong> (up to <strong>3</strong>: power and switch) and <strong>update domains</strong> (up to <strong>20</strong>, default 5: maintenance reboots) within a datacenter</td><td><strong>99.95 %</strong> (≥ 2 VMs)</td><td>Chosen <strong>when creating</strong> the VM (cannot be added later); same region; aligned with managed disks; does not combine with zones; recommended when the region <strong>has no zones</strong></td></tr>
+    <tr><td><strong>Availability zones</strong></td><td><strong>Zonal</strong> VM (1, 2 or 3), separate datacenters with their own power and network</td><td><strong>99.99 %</strong> (≥ 2 VMs in ≥ 2 zones)</td><td><strong>Standard</strong> public IP and load balancer (zone-redundant); a VM is not "moved" to a zone: recreate from snapshot / Backup, zone-to-zone Site Recovery or Resource Mover</td></tr>
+    <tr><td><strong>VMSS</strong></td><td>Automatic scaling (cheatsheet 09)</td><td>99.95 % (FD) · 99.99 % (zones)</td><td>Flexible spreads across zones and FDs</td></tr>
+    <tr><td><strong>Proximity placement group</strong></td><td>VMs in the same datacenter for <strong>minimum latency</strong></td><td>—</td><td>Reduces availability; a PPG can span only one availability zone</td></tr>
+    <tr><td><strong>Dedicated host</strong></td><td>A physical server just for you</td><td>99.99 % with ≥ 2 hosts</td><td>Compliance, per-host licensing, isolation</td></tr>
+    <tr><td><strong>Capacity reservation</strong></td><td>Guarantees capacity for a size in a region / zone</td><td>—</td><td>For DR or planned peaks</td></tr>
+    <tr><td><strong>Spot VM</strong></td><td>Spare capacity up to ~90 % cheaper, <strong>evictable</strong> with 30 s notice (deallocate or delete)</td><td><strong>No SLA</strong></td><td>Batch, test, rendering; never critical production</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>"99.99 % for a two-tier app" → VMs of each tier in <strong>2 or more zones</strong> behind a Standard Load Balancer. "99.95 %, region without zones" → availability set. VMs in an availability set must be created with the set from the start: "add an existing VM to the set" = recreate it.</li>
+</ul>
+<h2>4. Moving a VM</h2>
+<table>
+  <colgroup>
+    <col style='width:13.24%'>
+    <col style='width:38.27%'>
+    <col style='width:48.49%'>
+  </colgroup>
+  <thead>
+    <tr><th>Destination</th><th>How</th><th>Conditions</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Another resource group</strong></td><td>Move (portal / <code>Move-AzResource</code> / <code>az resource move</code>)</td><td>Move the VM with <strong>NIC and disks</strong>; the VNet can stay; resources not in Succeeded state block it; the resource's RBAC assignments are lost; no ReadOnly lock</td></tr>
+    <tr><td><strong>Another subscription</strong></td><td>Move the VM together with its <strong>VNet and all VNet-dependent resources</strong> (disks, NICs, NSGs) in the same move</td><td>Same tenant; destination providers registered &amp; quota available; <strong>disassociate Standard Public IP</strong> first, <strong>stop Backup</strong> (Recovery Services) / ASR, and <strong>disable ADE</strong> before moving</td></tr>
+    <tr><td><strong>Another region</strong></td><td><strong>Azure Resource Mover</strong> (wizard: dependencies, prepare, initiate, commit) or <strong>Site Recovery</strong> (replicate and fail over)</td><td>There is no native cross-region "move"; copies are created and the source is deleted</td></tr>
+    <tr><td><strong>A zone</strong></td><td>Site Recovery (zone to zone), Resource Mover or snapshot → zonal disk → new VM</td><td>—</td></tr>
+    <tr><td><strong>An availability set</strong></td><td>Recreate the VM (same NIC and OS disk are fine)</td><td>An existing VM cannot be added</td></tr>
+    <tr><td><strong>Another tenant</strong></td><td>Transfer the <strong>subscription</strong> (RBAC is lost)</td><td>—</td></tr>
+  </tbody>
+</table>
+<h2>5. Day-to-day operations</h2>
+<table>
+  <colgroup>
+    <col style='width:21.44%'>
+    <col style='width:46.91%'>
+    <col style='width:31.65%'>
+  </colgroup>
+  <thead>
+    <tr><th>Operation</th><th>What it does</th><th>Watch out</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Stop</strong> (from the OS) vs <strong>Stop (deallocate)</strong> (portal / CLI)</td><td>OS shutdown: the VM keeps <strong>billing</strong> compute · Deallocate: releases the host, <strong>no compute billing</strong> (disks still billed)</td><td>Deallocate loses the temp disk and the <strong>dynamic public IP</strong> (use static if you need it fixed)</td></tr>
+    <tr><td><strong>Restart</strong></td><td>Reboot without changing host</td><td>—</td></tr>
+    <tr><td><strong>Redeploy</strong></td><td>Moves the VM to <strong>another host</strong> (RDP / host connectivity problems)</td><td>Loses the temp disk; the dynamic IP may change</td></tr>
+    <tr><td><strong>Reapply</strong></td><td>Reapplies the configuration when the state is "Failed"</td><td>—</td></tr>
+    <tr><td><strong>Boot diagnostics</strong></td><td>Screenshot and boot log</td><td>Managed (recommended) or your own storage account</td></tr>
+    <tr><td><strong>Serial console</strong></td><td>Console over the serial port, no network</td><td>Needs boot diagnostics; Windows requires SAC</td></tr>
+    <tr><td><strong>Run command</strong></td><td>Run PowerShell / shell <strong>without RDP or network</strong> (<code>az vm run-command invoke --command-id RunPowerShellScript --scripts "..."</code>)</td><td>Useful to repair firewall / RDP</td></tr>
+    <tr><td><strong>Reset password</strong> / <strong>Reset SSH key</strong></td><td>Help → Reset password (VMAccess extension)</td><td>Also "Reset configuration only" for RDP</td></tr>
+    <tr><td><strong>Bastion</strong></td><td>RDP / SSH through the browser without a public IP</td><td>Cheatsheets 09 and 13</td></tr>
+    <tr><td><strong>Auto-shutdown</strong></td><td>Shuts down at a set time (DevTest) with notification</td><td>Only shuts down; does not start (use Automation / Start-Stop v2 for that)</td></tr>
+    <tr><td><strong>Azure Update Manager</strong></td><td>OS patching; patch orchestration <strong>AutomaticByPlatform</strong>, hotpatch (Windows Server Azure Edition)</td><td>Replaces Automation's Update Management</td></tr>
+    <tr><td><strong>Azure Hybrid Benefit</strong></td><td><code>--license-type Windows_Server</code> (or RHEL / SLES) to use your own licenses with Software Assurance</td><td>Up to 40 % on Windows; also SQL on VM</td></tr>
+    <tr><td><strong>Hibernation</strong></td><td>Saves RAM to the OS disk and deallocates</td><td>Specific sizes and OSes</td></tr>
+  </tbody>
+</table>
+<h2>6. Commands that show up</h2>
+<table>
+  <colgroup>
+    <col style='width:9.64%'>
+    <col style='width:41.87%'>
+    <col style='width:48.49%'>
+  </colgroup>
+  <thead>
+    <tr><th>Task</th><th>PowerShell (Az.Compute)</th><th>Azure CLI</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Quick VM create</td><td><code>New-AzVM -ResourceGroupName RG1 -Name vm1 -Location westeurope -Image Win2022Datacenter -Size Standard_D2s_v5 -Credential (Get-Credential) -Zone 1 -OpenPorts 3389</code></td><td><code>az vm create -g RG1 -n vm1 --image Ubuntu2204 --size Standard_D2s_v5 --admin-username azureuser --generate-ssh-keys --zone 1 --nsg-rule SSH</code></td></tr>
+    <tr><td>Create with detailed config</td><td><code>New-AzVMConfig -VMName vm1 -VMSize ...</code> → <code>Set-AzVMOperatingSystem</code> → <code>Set-AzVMSourceImage</code> → <code>Add-AzVMNetworkInterface</code> → <code>Set-AzVMOSDisk</code> → <code>New-AzVM -VM $vm</code></td><td><code>az vm create ... --vnet-name vnet1 --subnet sub1 --public-ip-address "" --availability-set as1 --os-disk-size-gb 256 --data-disk-sizes-gb 128 --license-type Windows_Server</code></td></tr>
+    <tr><td>Status and sizes</td><td><code>Get-AzVM -Status</code> · <code>Get-AzVMSize -Location westeurope</code> · <code>Get-AzVMSize -ResourceGroupName RG1 -VMName vm1</code> (those in the cluster)</td><td><code>az vm list -d -o table</code> · <code>az vm list-sizes -l westeurope</code> · <code>az vm list-vm-resize-options -g RG1 -n vm1</code></td></tr>
+    <tr><td>Start, stop, redeploy</td><td><code>Start-AzVM</code> · <code>Stop-AzVM -Force</code> (deallocates) · <code>Stop-AzVM -StayProvisioned</code> (shuts down only) · <code>Restart-AzVM</code> · <code>Set-AzVM -ResourceGroupName RG1 -Name vm1 -Redeploy</code></td><td><code>az vm start</code> · <code>az vm deallocate</code> · <code>az vm stop</code> (shuts down without releasing) · <code>az vm restart</code> · <code>az vm redeploy</code></td></tr>
+    <tr><td>Resize</td><td><code>$vm = Get-AzVM ...; $vm.HardwareProfile.VmSize = "Standard_D4s_v5"; Update-AzVM -VM $vm -ResourceGroupName RG1</code></td><td><code>az vm resize -g RG1 -n vm1 --size Standard_D4s_v5</code></td></tr>
+    <tr><td>Disks</td><td><code>Add-AzVMDataDisk -VM $vm -Name d1 -Lun 0 -CreateOption Empty -DiskSizeInGB 256 -StorageAccountType Premium_LRS; Update-AzVM</code> · <code>New-AzSnapshot</code> · <code>New-AzDiskUpdateConfig -DiskSizeGB 512</code> + <code>Update-AzDisk</code></td><td><code>az vm disk attach -g RG1 --vm-name vm1 --name d1 --new --size-gb 256 --sku Premium_LRS</code> · <code>az vm disk detach</code> · <code>az snapshot create --source d1</code> · <code>az disk update -g RG1 -n d1 --size-gb 512</code> · <code>az disk update -g RG1 -n d1 --sku Premium_LRS</code></td></tr>
+    <tr><td>Encryption</td><td><code>Set-AzVMDiskEncryptionExtension -ResourceGroupName RG1 -VMName vm1 -DiskEncryptionKeyVaultUrl ... -DiskEncryptionKeyVaultId ...</code> (ADE) · <code>Update-AzVM ... -EncryptionAtHost $true</code></td><td><code>az vm encryption enable -g RG1 -n vm1 --disk-encryption-keyvault kv1</code> (ADE) · <code>az vm update -g RG1 -n vm1 --enable-encryption-at-host true</code></td></tr>
+    <tr><td>Availability set</td><td><code>New-AzAvailabilitySet -ResourceGroupName RG1 -Name as1 - Location westeurope -PlatformFaultDomainCount 2 - PlatformUpdateDomainCount 5 -Sku Aligned</code></td><td><code>az vm availability-set create -g RG1 -n as1 --platform-fault-domain-count 2 --platform-update-domain-count 5</code></td></tr>
+    <tr><td>Image and gallery</td><td><code>New-AzGallery</code> · <code>New-AzGalleryImageDefinition</code> · <code>New-AzGalleryImageVersion -TargetRegion ...</code> · generalize: <code>Set-AzVm -Generalized</code></td><td><code>az sig create</code> · <code>az sig image-definition create</code> · <code>az sig image-version create --target-regions westeurope northeurope</code> · <code>az vm generalize</code></td></tr>
+    <tr><td>Move</td><td><code>Move-AzResource -DestinationResourceGroupName RG2 - ResourceId &lt;vm&gt;,&lt;nic&gt;,&lt;disk&gt;</code></td><td><code>az resource move --destination-group RG2 --ids &lt;vm&gt; &lt;nic&gt; &lt;disk&gt;</code></td></tr>
+    <tr><td>Run command and access</td><td><code>Invoke-AzVMRunCommand -ResourceGroupName RG1 -VMName vm1 - CommandId RunPowerShellScript -ScriptPath fix.ps1</code> · <code>Set-AzVMAccessExtension</code> (reset password)</td><td><code>az vm run-command invoke -g RG1 -n vm1 --command-id RunShellScript - -scripts "sudo apt update"</code> · <code>az vm user update -g RG1 -n vm1 -u azureuser -p &lt;pwd&gt;</code></td></tr>
+  </tbody>
+</table>
+<h2>7. Decision tree</h2>
+<pre>What does the wording ask for?
+├─ 99.99 % with VMs ...................................................... Availability zones (≥ 2 zones) + Standard LB
+├─ 99.95 %, or region without zones ...................................... Availability set (≥ 2 VMs)
+├─ Minimum latency between VMs ........................................... Proximity placement group
+├─ Dedicated physical server / compliance ................................ Dedicated host
+├─ Interruptible workload at minimum cost ................................ Spot VM
+├─ Very fast OS disk ..................................................... Premium SSD (size with "s")
+├─ Adjustable IOPS without resizing, data ................................ Premium SSD v2 (or Ultra if extreme)
+├─ Encrypt temp disk and caches .......................................... Encryption at host
+├─ BitLocker / dm-crypt with Key Vault ................................... Azure Disk Encryption (retired 2028)
+├─ Your own keys for the disks without touching the VM ................... SSE with CMK (Disk Encryption Set)
+├─ Size not listed when resizing ......................................... Deallocate and retry
+├─ Move to another region ................................................ Azure Resource Mover / Site Recovery
+├─ Move to another subscription .......................................... Move with VM + disks + NIC + VNet in the same RG
+├─ Put an existing VM into an availability set ........................... Recreate the VM
+├─ Host problem, RDP not responding ...................................... Redeploy (or Run command / Serial console)
+└─ No compute charges while stopped ...................................... Stop (deallocate), with a static IP if needed</pre>
+<h2>8. Signals → answer</h2>
+<table>
+  <colgroup>
+    <col style='width:40.14%'>
+    <col style='width:59.86%'>
+  </colgroup>
+  <thead>
+    <tr><th>Wording</th><th>Answer</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>"VM stopped from the OS still incurs compute charges"</td><td>Stop (deallocate) from Azure</td></tr>
+    <tr><td>"public IP changes after Stop (deallocate)" (not on restart!)</td><td>Use a <strong>Static</strong> public IP (<strong>Standard</strong> SKU is always Static; Basic SKU retired Sept. 30, 2025)</td></tr>
+    <tr><td>"data on the temporary disk was lost"</td><td>Normal: D: / sdb is lost on deallocate, resize or redeploy</td></tr>
+    <tr><td>"the new size is not listed"</td><td>Deallocate first (cluster)</td></tr>
+    <tr><td>"resize a VM in an availability set"</td><td>May require deallocating all the VMs in the set</td></tr>
+    <tr><td>"attach Premium SSD fails"</td><td>The size is not "s" (Premium Storage capable)</td></tr>
+    <tr><td>"Ultra disk / Premium SSD v2 as OS disk"</td><td>Impossible: data only</td></tr>
+    <tr><td>"encrypt temp disk", "end-to-end encryption"</td><td>Encryption at host (feature registered, VM deallocated)</td></tr>
+    <tr><td>"ADE and encryption at host on the same VM"</td><td>Incompatible</td></tr>
+    <tr><td>"Key Vault for disk encryption not enabled"</td><td>Enable "Enabled for disk encryption" (ADE)</td></tr>
+    <tr><td>"deploy the same custom image to several regions"</td><td>Azure Compute Gallery with version replication</td></tr>
+    <tr><td>"generalize the VM before capturing"</td><td>sysprep /generalize (Windows) · <code>waagent -deprovision+user</code> (Linux) → <code>az vm generalize</code></td></tr>
+    <tr><td>"specialized image keeps the computer name and accounts"</td><td>Specialized image in the gallery</td></tr>
+    <tr><td>"move VM to another subscription" fails</td><td>Dependents not moved (VNet, disks, NICs, NSGs), Standard PIP still associated, or Backup / ASR / ADE active</td></tr>
+    <tr><td>"move VM to another region"</td><td>Resource Mover (or Site Recovery)</td></tr>
+    <tr><td>"add VM to availability zone after creation"</td><td>Recreate (snapshot) or zone-to-zone Site Recovery</td></tr>
+    <tr><td>"Windows VM cannot change to a size without temp disk"</td><td>Limitation: create a new VM from a snapshot</td></tr>
+    <tr><td>"use existing Windows Server licenses"</td><td>Azure Hybrid Benefit (<code>--license-type Windows_Server</code>)</td></tr>
+    <tr><td>"connect without public IP"</td><td>Bastion (or Run command / Serial console to repair)</td></tr>
+    <tr><td>"boot problem, see the screen"</td><td>Boot diagnostics screenshot + Serial console</td></tr>
+  </tbody>
+</table>
+<h2>9. Mistakes to avoid</h2>
+<ol>
+  <li>Storing data on the temp disk.</li>
+  <li>Choosing a size without "s" and expecting Premium disks.</li>
+  <li>Assuming a VM can be added to an availability set or a zone after creation.</li>
+  <li>Confusing the OS Stop with Stop (deallocate): only the latter stops billing compute.</li>
+  <li>Combining ADE with encryption at host, or choosing ADE for new projects (retired in 2028).</li>
+  <li>Moving to another subscription without the dependent resources in the same RG, or with backup active.</li>
+  <li>Expecting a native cross-region "move": it is Resource Mover or Site Recovery.</li>
+  <li>Using Spot for production, or Standard HDD as OS disk in new designs.</li>
+  <li>Forgetting that resizing restarts the VM and that a Premium SSD v2 or Ultra disk is zonal and has no cache.</li>
+</ol>
+</body></html>

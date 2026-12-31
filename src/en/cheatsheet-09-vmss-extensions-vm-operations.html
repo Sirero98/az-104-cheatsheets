@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html><head><meta charset='utf-8'>
+<title>Cheatsheet AZ-104 — 09 · VM Scale Sets, autoscale, extensions and VM access</title>
+<link rel='stylesheet' href='../../styles/cheatsheet.css'>
+<style>table { font-size: 5.82pt; } th, td { padding: 1.65pt 3.1pt; } li { margin: 1.55pt 0; }</style>
+</head><body>
+<h1>Cheatsheet AZ-104 — 09 · VM Scale Sets, autoscale, extensions and VM access</h1>
+<h2>1. VMSS: Flexible vs Uniform</h2>
+<table>
+  <colgroup>
+    <col style='width:11.51%'>
+    <col style='width:50.22%'>
+    <col style='width:38.27%'>
+  </colgroup>
+  <thead>
+    <tr><th></th><th>Flexible (recommended, default)</th><th>Uniform</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>VM type</td><td><strong>Standard</strong> VMs (Microsoft.Compute/virtualMachines): RBAC, tags, Backup, Site Recovery, normal API</td><td>Child VMs of the scale set (own API); <strong>no Backup or ASR</strong></td></tr>
+    <tr><td>Maximum instances</td><td><strong>1,000</strong> (with FD=1; <strong>100</strong> if FD=2 or 3)</td><td>100 with FD guarantee (up to 3,000 with multiple placement groups)</td></tr>
+    <tr><td>Mixing</td><td>Sizes, <strong>Linux and Windows</strong>, <strong>Spot + regular</strong> in the same set; add existing VMs</td><td>All identical (same image, size and priority)</td></tr>
+    <tr><td>Zones and fault domains</td><td>Spreads across 1-3 zones; max FD 3 (1 if zonal); <strong>no update domains</strong>; zone / FD can be pinned per VM</td><td>Zones 1-3; FD 2, 3 or 5; <strong>5 update domains</strong></td></tr>
+    <tr><td>Scaling and health</td><td>Autoscale, scale-in policy, instance protection, instance repair (with <strong>Application Health extension</strong>), upgrade policy Automatic / Rolling / Manual</td><td>Same; plus <strong>automatic OS image upgrades</strong> (still preview on Flexible) and health via <strong>LB health probe</strong>; <strong>overprovisioning</strong></td></tr>
+    <tr><td>Networking</td><td><strong>Standard Load Balancer</strong> / App Gateway only; <strong>no outbound internet by default</strong> (NAT Gateway, LB outbound rule or PIP)</td><td>Supported Basic LB (retired in Sept. 2025) and NAT pool</td></tr>
+    <tr><td>Identity</td><td><strong>User-assigned</strong> only at scale-set level (individual VMs support system or user-assigned)</td><td>System or user-assigned</td></tr>
+    <tr><td>SLA</td><td>99.95 % in FDs · <strong>99.99 %</strong> across several zones</td><td>Same</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>The mode is chosen <strong>at creation</strong> and cannot be changed. "Mixed VM sizes", "Spot and regular", "attach an existing VM" → Flexible. "Service Fabric / AKS node pools", "automatic OS upgrades", "overprovisioning" → Uniform.</li>
+  <li>New instances come from the model's <strong>image</strong> (Marketplace or <strong>Compute Gallery</strong>); initial configuration is done with <strong>extensions</strong> (Custom Script), cloud-init or a pre-built image.</li>
+</ul>
+<h2>2. Autoscale (VMSS and App Service)</h2>
+<table>
+  <colgroup>
+    <col style='width:11.8%'>
+    <col style='width:65.18%'>
+    <col style='width:23.02%'>
+  </colgroup>
+  <thead>
+    <tr><th>Element</th><th>What it is</th><th>Detail</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Profile</strong> (scale condition)</td><td>Up to <strong>20</strong> per resource: <strong>Default</strong> (one), <strong>Recurrence</strong> (days and hours), <strong>Fixed date</strong> (specific event)</td><td>Evaluation order: fixed date → recurrence → default</td></tr>
+    <tr><td><strong>Capacity</strong></td><td><strong>Minimum / Maximum / Default</strong></td><td>Default = what it falls back to if it <strong>cannot read the metric</strong> (never scales below it in that case)</td></tr>
+    <tr><td><strong>Rule</strong></td><td>Up to <strong>10</strong> per profile; metric (Percentage CPU, Available Memory Bytes, Network In/Out, Disk, Storage / Service Bus <strong>queue length</strong>, custom metrics), statistic, <strong>duration</strong> (window, e.g. 10 min), <strong>time grain</strong> (1 min), operator and threshold, action (<strong>increase / decrease</strong> count, percent or exact), <strong>cooldown</strong> (default <strong>5 min</strong>, per rule)</td><td>One scale-out rule and one scale-in rule; "&gt; 75 % for 10 min → +2; &lt; 25 % → −1"</td></tr>
+    <tr><td><strong>Evaluation</strong></td><td>Every 30-60 s; if several scale-out rules fire, the <strong>largest</strong> capacity wins; it only <strong>scales in</strong> if <strong>all</strong> scale-in rules are met; avoids <strong>flapping</strong> (does not scale in if that would trigger a scale-out)</td><td>Cooldown is counted per rule from the last change</td></tr>
+    <tr><td><strong>Predictive autoscale</strong></td><td>Scales ahead of time with ML on CPU (VMSS only)</td><td>"scale before the daily peak"</td></tr>
+    <tr><td><strong>Scale-in policy</strong></td><td><strong>Default</strong> (balances zones, then FDs, deletes the highest ID), <strong>NewestVM</strong>, <strong>OldestVM</strong></td><td>"remove the oldest instances first"</td></tr>
+    <tr><td><strong>Instance protection</strong></td><td>Protect an instance from scale-in or from all set operations</td><td>Keep a diagnostics VM</td></tr>
+    <tr><td><strong>Notifications</strong></td><td>Email to admins / co-admins / addresses, <strong>webhook</strong></td><td>—</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Manual: set the instance count (<code>az vmss scale --new-capacity 5</code>). Scheduled: recurrence profile (business hours 10 instances, night 2). External metric: Storage queue → <code>dividePerInstance</code>.</li>
+  <li>In <strong>App Service</strong> autoscale belongs to the <strong>plan</strong> (affects all its apps) and needs Standard or higher; Premium v2/v3 also has managed <strong>automatic scaling</strong> (cheatsheet 11).</li>
+</ul>
+<h2>3. Updating the model and keeping instances healthy</h2>
+<table>
+  <colgroup>
+    <col style='width:14.53%'>
+    <col style='width:85.47%'>
+  </colgroup>
+  <thead>
+    <tr><th>Piece</th><th>What it does</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Upgrade policy</strong></td><td><strong>Manual</strong>: you change the model and apply it yourself instance by instance (<code>az vmss update-instances --instance-ids "*"</code>) · <strong>Automatic</strong>: all at once, no order (downtime) · <strong>Rolling</strong>: in batches (max %, max unhealthy %, pause) and requires a <strong>health probe</strong> (Uniform) or the <strong>Application Health extension</strong></td></tr>
+    <tr><td><strong>Automatic OS image upgrades</strong></td><td>Uniform: new version of the Marketplace / gallery image → automatic rolling upgrade; requires health configured</td></tr>
+    <tr><td><strong>Automatic VM guest patching</strong></td><td>Flexible (and standalone VMs): patches inside the OS with platform orchestration</td></tr>
+    <tr><td><strong>Instance repair</strong></td><td>Replaces unhealthy instances (grace period); needs the Application Health extension or a probe</td></tr>
+    <tr><td><strong>Reimage / Upgrade</strong></td><td>Reimage reinstalls the instance from the image; Upgrade applies the <strong>latest model</strong> ("Latest model: No" = pending)</td></tr>
+    <tr><td><strong>Terminate notification</strong></td><td>Notice (up to 15 min) before deleting an instance so it can be drained</td></tr>
+  </tbody>
+</table>
+<h2>4. VM extensions</h2>
+<table>
+  <colgroup>
+    <col style='width:27.48%'>
+    <col style='width:17.7%'>
+    <col style='width:54.82%'>
+  </colgroup>
+  <thead>
+    <tr><th>Extension</th><th>Purpose</th><th>Exam details</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Custom Script Extension</strong> (Microsoft.Compute / CustomScriptExtension; Linux: Microsoft.Azure.Extensions / CustomScript)</td><td>Download and run a script <strong>after</strong> deployment (install IIS, configure)</td><td><code>fileUris</code> + <code>commandToExecute</code>; downloads from Storage (key, SAS or <strong>managed identity</strong>) or GitHub; <strong>90 min</strong> maximum; runs <strong>once</strong> (to rerun: change <code>timestamp</code> or <code>forceUpdateTag</code>); <strong>only one</strong> per VM; secrets in <code>protectedSettings</code>; logs in <code>C:\WindowsAzure\Logs\Plugins\...</code> or <code>/var/log/azure/</code>; do not reboot inside the script; runs as SYSTEM / root</td></tr>
+    <tr><td><strong>cloud-init</strong> (custom data)</td><td>Configuration on the <strong>first boot</strong> of Linux (packages, users, files)</td><td>Linux only, passed with <code>--custom-data</code>, runs <strong>before</strong> the extensions; <strong>user data</strong> (both OSes) is queried from IMDS but is not secret</td></tr>
+    <tr><td><strong>Azure Monitor Agent (AMA)</strong></td><td>Collect OS metrics and logs for Log Analytics / Monitor with <strong>Data Collection Rules</strong></td><td>Replaces the Log Analytics agent (MMA, retired Aug. 2024); needs managed identity; VM insights = AMA + <strong>Dependency agent</strong></td></tr>
+    <tr><td><strong>Network Watcher agent</strong></td><td>Packet capture, connection troubleshoot, Connection monitor</td><td>Installed automatically when using those tools</td></tr>
+    <tr><td><strong>VMAccess</strong></td><td>Reset password, user, SSH keys, RDP</td><td>Help → Reset password; <code>az vm user update</code></td></tr>
+    <tr><td><strong>AADLoginForWindows / AADSSHLoginForLinux</strong></td><td>Sign in with <strong>Entra ID</strong></td><td>Plus the Virtual Machine Administrator Login / User Login roles; MFA via Conditional Access</td></tr>
+    <tr><td><strong>Microsoft Antimalware</strong></td><td>Antivirus on Windows</td><td>Defender for Endpoint via Defender for Cloud is the modern option</td></tr>
+    <tr><td><strong>Key Vault VM extension</strong></td><td>Pull certificates from Key Vault and renew them</td><td>—</td></tr>
+    <tr><td><strong>DSC / Machine Configuration</strong></td><td>Desired state (Automation State Configuration / DSC retires <strong>Sept. 30, 2027</strong> → migrate to <strong>Azure Machine Configuration</strong> with Azure Policy)</td><td>"audit a setting inside the VM" → guest / machine configuration policy</td></tr>
+    <tr><td><strong>Azure Disk Encryption</strong></td><td>BitLocker / dm-crypt (cheatsheet 08)</td><td>—</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>States: Provisioning succeeded / <strong>transitioning</strong> (in progress) / <strong>failed</strong> (check the logs; cause no. 1: script error or URL unreachable because of an NSG / storage firewall). Extensions need the <strong>VM Agent</strong> (included in Marketplace images). In VMSS, better to deploy the extension with CLI / PowerShell / template and managed identity: the portal's SAS expires and breaks scale-out.</li>
+</ul>
+<h2>5. Automation around VMs</h2>
+<table>
+  <colgroup>
+    <col style='width:19.86%'>
+    <col style='width:57.27%'>
+    <col style='width:22.88%'>
+  </colgroup>
+  <thead>
+    <tr><th>Tool</th><th>Purpose</th><th>Signal</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Run command</strong></td><td>One-off script without network or RDP (<code>az vm run-command invoke</code>)</td><td>"cannot RDP, fix the firewall"</td></tr>
+    <tr><td><strong>Azure Automation</strong></td><td>PowerShell / Python runbooks with <strong>schedules</strong>, webhooks, <strong>Hybrid Runbook Worker</strong> for on-prem; State Configuration / DSC (retires <strong>Sept. 30, 2027</strong> → Azure Machine Configuration)</td><td>"run a script every night", "stop VMs at 19:00"</td></tr>
+    <tr><td><strong>Start/Stop VMs v2</strong></td><td>Functions-based solution to start / stop by schedule or CPU</td><td>"start VMs at 8:00 and stop at 19:00"</td></tr>
+    <tr><td><strong>Auto-shutdown</strong></td><td>Only shuts down at a set time, with notification</td><td>"shut down dev VMs daily"</td></tr>
+    <tr><td><strong>Azure Update Manager</strong></td><td>Native patching via <strong>VM Agent / Arc agent</strong> (<strong>no MMA or Automation Account</strong>); compliance via <strong>Azure Resource Graph</strong> (<code>patchassessmentresources</code>, <code>patchinstallationresources</code>); periodic assessment (24 h), one-time update, or <strong>Maintenance Configurations</strong></td><td>"install updates on a schedule"</td></tr>
+    <tr><td><strong>Azure Policy (guest configuration)</strong></td><td>Audit / enforce configuration inside the OS</td><td>"audit VMs where a service is disabled"</td></tr>
+    <tr><td><strong>VM Image Builder</strong></td><td>Build custom images in a pipeline</td><td>"build images automatically"</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>Update Manager patch orchestration modes:</strong> <code>AutomaticByPlatform</code> (required for customer-managed schedules &amp; <strong>Hotpatch</strong> on Windows Server Azure Edition), <code>AutomaticByOS</code>, <code>ImageDefault</code> (Linux default), <code>Manual</code>.</li>
+  <li><strong>Maintenance Configurations (<code>InGuestPatch</code> scope):</strong> static assignment or <strong>Dynamic scoping</strong> (by subscription, RG, location, tags, OS); reboot options <code>IfRequired</code>, <code>NeverReboot</code>, <code>AlwaysReboot</code>; max window <strong>3 h 55 min</strong>.</li>
+</ul>
+<h2>6. Accessing VMs</h2>
+<table>
+  <colgroup>
+    <col style='width:14.39%'>
+    <col style='width:39.86%'>
+    <col style='width:45.76%'>
+  </colgroup>
+  <thead>
+    <tr><th>Method</th><th>How</th><th>Detail</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>RDP 3389 / SSH 22 over public IP</strong></td><td>NSG with a rule from specific IPs; <strong>Just-in-time</strong> (Defender for Cloud) opens the port only on request and for a limited time</td><td>Avoid "Any" as the source</td></tr>
+    <tr><td><strong>Azure Bastion</strong></td><td>RDP / SSH <strong>in the browser</strong> (port 443) with no public IP on the VM; <strong>AzureBastionSubnet /26 or larger</strong> subnet, <strong>Standard static</strong> public IP; reaches VMs in <strong>peered VNets</strong></td><td>SKUs: <strong>Developer</strong> (free, no subnet, limited) · <strong>Basic</strong> (2 instances) · <strong>Standard</strong> (host scaling 2-50, <strong>native client</strong> mstsc / ssh, <strong>file transfer</strong>, <strong>shareable links</strong>, custom ports, connection by IP) · <strong>Premium</strong> (+ <strong>session recording</strong>, private-only)</td></tr>
+    <tr><td><strong>Serial console</strong></td><td>Console without network</td><td>Boot diagnostics enabled</td></tr>
+    <tr><td><strong>Entra ID login</strong></td><td>Extension + role; MFA with Conditional Access</td><td>"no local admin accounts", "require MFA to RDP"</td></tr>
+    <tr><td><strong>VPN / ExpressRoute</strong></td><td>RDP to the <strong>private</strong> IP from on-prem</td><td>Cheatsheet 13</td></tr>
+    <tr><td><strong>Run command / VMAccess</strong></td><td>Repair without logging in</td><td>—</td></tr>
+  </tbody>
+</table>
+<h2>7. Commands that show up</h2>
+<table>
+  <colgroup>
+    <col style='width:7.91%'>
+    <col style='width:42.73%'>
+    <col style='width:49.35%'>
+  </colgroup>
+  <thead>
+    <tr><th>Task</th><th>PowerShell</th><th>Azure CLI</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Create VMSS</td><td><code>New-AzVmss -ResourceGroupName RG1 -VMScaleSetName vmss1 - Location westeurope -OrchestrationMode Flexible -ImageName Ubuntu2204 -InstanceCount 2 -Zone 1,2,3 -UpgradePolicyMode Rolling</code></td><td><code>az vmss create -g RG1 -n vmss1 --image Ubuntu2204 --orchestration-mode Flexible --instance-count 2 --zones 1 2 3 --vm-sku Standard_D2s_v5 --upgrade-policy-mode Rolling --lb lb1 --admin-username azureuser --generate-ssh-keys</code></td></tr>
+    <tr><td>Scale manually</td><td><code>Update-AzVmss -ResourceGroupName RG1 -VMScaleSetName vmss1 -SkuCapacity 5</code></td><td><code>az vmss scale -g RG1 -n vmss1 --new-capacity 5</code></td></tr>
+    <tr><td>Autoscale</td><td><code>$r = New-AzAutoscaleScaleRuleObject - MetricTriggerMetricName "Percentage CPU" - MetricTriggerMetricResourceUri &lt;vmss id&gt; - MetricTriggerOperator GreaterThan -MetricTriggerStatistic Average -MetricTriggerThreshold 75 - MetricTriggerTimeAggregation Average - MetricTriggerTimeGrain (New-TimeSpan -Minutes 1) - MetricTriggerTimeWindow (New-TimeSpan -Minutes 10) - ScaleActionDirection Increase -ScaleActionType ChangeCount -ScaleActionValue 1 -ScaleActionCooldown (New-TimeSpan - Minutes 5)</code> → <code>$p = New-AzAutoscaleProfileObject -Name p1 - CapacityDefault 2 -CapacityMinimum 2 -CapacityMaximum 10 - Rule $r</code> → <code>New-AzAutoscaleSetting -Name as1 - ResourceGroupName RG1 -Location westeurope - TargetResourceId &lt;vmss id&gt; -Profile $p</code></td><td><code>az monitor autoscale create -g RG1 -n as1 --resource vmss1 --resource-type Microsoft.Compute/virtualMachineScaleSets --min-count 2 --max-count 10 --count 2</code> · <code>az monitor autoscale rule create -g RG1 --autoscale-name as1 --condition "Percentage CPU &gt; 75 avg 10m" --scale out 2</code> · <code>--condition "Percentage CPU &lt; 25 avg 10m" --scale in 1</code></td></tr>
+    <tr><td>Apply model</td><td><code>Update-AzVmssInstance -ResourceGroupName RG1 - VMScaleSetName vmss1 -InstanceId "*"</code></td><td><code>az vmss update-instances -g RG1 -n vmss1 --instance-ids "*"</code> · <code>az vmss update -g RG1 -n vmss1 --set upgradePolicy.mode=Rolling</code></td></tr>
+    <tr><td>Custom Script</td><td><code>Set-AzVMCustomScriptExtension -ResourceGroupName RG1 - VMName vm1 -Location westeurope -FileUri https://.../install.ps1 -Run install.ps1 -Name cse</code> · VMSS: <code>Add-AzVmssExtension</code></td><td><code>az vm extension set -g RG1 --vm-name vm1 --name CustomScriptExtension --publisher Microsoft.Compute --settings '{"fileUris": ["https://.../install.ps1"],"commandToExecute":"powershell - ExecutionPolicy Unrestricted -File install.ps1"}'</code> · Linux: <code>--name CustomScript --publisher Microsoft.Azure.Extensions</code> · VMSS: <code>az vmss extension set</code></td></tr>
+    <tr><td>List extensions</td><td><code>Get-AzVMExtension -ResourceGroupName RG1 -VMName vm1</code></td><td><code>az vm extension list -g RG1 --vm-name vm1 -o table</code> · <code>az vm get-instance-view</code></td></tr>
+    <tr><td>Entra login</td><td><code>Set-AzVMExtension -Publisher Microsoft.Azure.ActiveDirectory -ExtensionType AADLoginForWindows -Name AADLogin ...</code> + <code>New-AzRoleAssignment -RoleDefinitionName "Virtual Machine Administrator Login"</code></td><td><code>az vm extension set --publisher Microsoft.Azure.ActiveDirectory --name AADSSHLoginForLinux ...</code> + <code>az role assignment create --role "Virtual Machine User Login" --assignee ... --scope &lt;vm id&gt;</code></td></tr>
+    <tr><td>Bastion</td><td><code>New-AzBastion -ResourceGroupName RG1 -Name bas1 - PublicIpAddressRgName RG1 -PublicIpAddressName pip-bas - VirtualNetworkRgName RG1 -VirtualNetworkName vnet1 -Sku Standard</code></td><td><code>az network bastion create -g RG1 -n bas1 --public-ip-address pip-bas --vnet-name vnet1 --sku Standard -l westeurope</code> · native client: <code>az network bastion rdp --name bas1 -g RG1 --target-resource-id &lt;vm id&gt;</code></td></tr>
+    <tr><td>Run command</td><td><code>Invoke-AzVMRunCommand -ResourceGroupName RG1 -VMName vm1 - CommandId RunPowerShellScript -ScriptString "Set-NetFirewallRule ..."</code></td><td><code>az vm run-command invoke -g RG1 -n vm1 --command-id RunPowerShellScript --scripts "Get-Service"</code></td></tr>
+  </tbody>
+</table>
+<h2>8. Decision tree</h2>
+<pre>What does the wording ask for?
+├─ Scale identical VMs automatically ..................................... VMSS (Flexible) + autoscale
+├─ Mix sizes, Spot and regular, or add existing VMs ...................... VMSS Flexible
+├─ Automatic OS image upgrades or overprovisioning ....................... VMSS Uniform
+├─ Scale by schedule (office hours / night) .............................. Autoscale profile Recurrence
+├─ Scale by message queue ................................................ Rule with Storage Queue / Service Bus metric
+├─ Prevent a specific instance from being deleted ........................ Instance protection
+├─ Update without downtime ............................................... Upgrade policy Rolling + Application Health extension
+├─ Install software after deployment ..................................... Custom Script Extension (or cloud-init on Linux)
+├─ Run the script again .................................................. Change timestamp / forceUpdateTag
+├─ Collect OS logs into Log Analytics .................................... Azure Monitor Agent + Data Collection Rule
+├─ Reset the admin password .............................................. VMAccess (Help → Reset password)
+├─ RDP without a public IP ............................................... Azure Bastion (native client → Standard)
+├─ Record RDP sessions ................................................... Bastion Premium
+├─ Sign in with Entra ID and MFA ......................................... AADLogin extension + VM Admin/User Login role + CA
+├─ Shut down dev VMs every night ......................................... Auto-shutdown (or Start/Stop v2 if they must start too)
+└─ Repair the VM without network ......................................... Run command / Serial console</pre>
+<h2>9. Signals → answer</h2>
+<table>
+  <colgroup>
+    <col style='width:45.04%'>
+    <col style='width:54.96%'>
+  </colgroup>
+  <thead>
+    <tr><th>Wording</th><th>Answer</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>"scale out when CPU exceeds 70 % for 10 minutes"</td><td>Autoscale rule: Percentage CPU &gt; 70, duration 10 min, increase</td></tr>
+    <tr><td>"instances keep scaling in and out"</td><td>Flapping: separate the thresholds, raise the cooldown</td></tr>
+    <tr><td>"autoscale uses default count"</td><td>It could not read the metric (agent / diagnostics)</td></tr>
+    <tr><td>"more instances on weekdays 8-18"</td><td>Recurrence profile</td></tr>
+    <tr><td>"mix Spot and regular instances"</td><td>Flexible</td></tr>
+    <tr><td>"scale set with Basic Load Balancer"</td><td>Uniform only (and Basic LB is retired: use Standard)</td></tr>
+    <tr><td>"new instances don't have the app installed"</td><td>Custom Script Extension in the VMSS model (or gallery image)</td></tr>
+    <tr><td>"script ran once, needs to run again"</td><td>timestamp / forceUpdateTag</td></tr>
+    <tr><td>"extension failed: cannot download the script"</td><td>NSG / storage firewall is blocking; use managed identity or open it</td></tr>
+    <tr><td>"script takes longer than 90 minutes"</td><td>Fails: split it or use Automation</td></tr>
+    <tr><td>"configure Linux VM at first boot"</td><td>cloud-init (custom data)</td></tr>
+    <tr><td>"collect Windows event logs to Log Analytics"</td><td>AMA + DCR</td></tr>
+    <tr><td>"Log Analytics agent", "MMA"</td><td>Retired: migrate to AMA</td></tr>
+    <tr><td>"RDP to VMs without public IPs from the portal"</td><td>Bastion</td></tr>
+    <tr><td>"Bastion subnet /27 fails"</td><td>AzureBastionSubnet minimum <strong>/26</strong></td></tr>
+    <tr><td>"connect with mstsc through Bastion"</td><td>Standard SKU (native client)</td></tr>
+    <tr><td>"copy files through Bastion"</td><td>Standard (file transfer)</td></tr>
+    <tr><td>"VM in a peered VNet through Bastion"</td><td>Supported: one Bastion in the hub</td></tr>
+    <tr><td>"update the scale set model but instances unchanged"</td><td>Upgrade policy Manual: <code>update-instances</code></td></tr>
+    <tr><td>"prevent the old instance from being removed"</td><td>Instance protection</td></tr>
+  </tbody>
+</table>
+<h2>10. Mistakes to avoid</h2>
+<ol>
+  <li>Choosing Uniform when mixed sizes or Spot are required, or Flexible when automatic OS upgrades are required.</li>
+  <li>Setting a single autoscale rule (without the scale-in one) or overlapping thresholds (flapping).</li>
+  <li>Expecting a Custom Script Extension to run on every boot or twice without changing the timestamp.</li>
+  <li>Putting secrets in <code>settings</code> instead of <code>protectedSettings</code>.</li>
+  <li>Deploying the extension on a VMSS with a portal SAS that expires.</li>
+  <li>Creating AzureBastionSubnet with /27 or with another name, or expecting the native client on Basic.</li>
+  <li>Using the Log Analytics agent (MMA) instead of AMA.</li>
+  <li>Assuming auto-shutdown also starts the VMs.</li>
+</ol>
+</body></html>

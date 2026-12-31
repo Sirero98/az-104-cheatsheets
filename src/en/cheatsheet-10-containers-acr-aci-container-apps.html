@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html><head><meta charset='utf-8'>
+<title>Cheatsheet AZ-104 — 10 · Containers: Container Registry, Container Instances and Container Apps</title>
+<link rel='stylesheet' href='../../styles/cheatsheet.css'>
+</head><body>
+<h1>Cheatsheet AZ-104 — 10 · Containers: Container Registry, Container Instances and Container Apps</h1>
+<h2>1. Choosing the service</h2>
+<table>
+  <colgroup>
+    <col style='width:15.97%'>
+    <col style='width:33.81%'>
+    <col style='width:24.46%'>
+    <col style='width:25.76%'>
+  </colgroup>
+  <thead>
+    <tr><th>Service</th><th>What it is</th><th>When</th><th>Not suitable if</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Azure Container Instances (ACI)</strong></td><td><strong>Standalone</strong> containers (container groups) without an orchestrator, billed per second</td><td>One-off tasks, batch, testing, <strong>a quick container</strong>, AKS bursting (virtual nodes)</td><td>You need <strong>autoscale</strong>, load balancing across replicas, revisions or managed HTTP ingress</td></tr>
+    <tr><td><strong>Azure Container Apps (ACA)</strong></td><td><strong>Serverless</strong> microservices and HTTP / event-driven apps on managed Kubernetes (KEDA, Dapr, Envoy), <strong>scales to zero</strong></td><td>APIs, containerized web apps, queue workers, jobs; no cluster to manage</td><td>You need access to the Kubernetes API, Windows containers or node control</td></tr>
+    <tr><td><strong>AKS</strong></td><td>Full Kubernetes</td><td>Full control, operators, complex workloads</td><td>You want something simple (AZ-104 barely asks about it)</td></tr>
+    <tr><td><strong>App Service (Web App for Containers)</strong></td><td>Web PaaS with your own image</td><td>Classic containerized web app with slots, domains, TLS</td><td>Complex multi-container, scale to zero</td></tr>
+    <tr><td><strong>Azure Container Registry (ACR)</strong></td><td><strong>Private</strong> image registry (Docker / OCI)</td><td>Whenever you use the above with your own images</td><td>—</td></tr>
+  </tbody>
+</table>
+<h2>2. Azure Container Registry</h2>
+<table>
+  <colgroup>
+    <col style='width:69.35%'>
+    <col style='width:9.06%'>
+    <col style='width:10.36%'>
+    <col style='width:11.22%'>
+  </colgroup>
+  <thead>
+    <tr><th>Aspect</th><th>Basic</th><th>Standard</th><th>Premium</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Included / maximum storage</td><td>10 GiB / 40 TiB</td><td>100 GiB / 40 TiB</td><td><strong>500 GiB</strong> / 100 TiB</td></tr>
+    <tr><td>Webhooks</td><td>2</td><td>10</td><td>500</td></tr>
+    <tr><td><strong>Geo-replication</strong> (one registry, several regions)</td><td>—</td><td>—</td><td><strong>Yes</strong></td></tr>
+    <tr><td><strong>Private Link</strong> (private endpoints), IP rules, service endpoints</td><td>—</td><td>—</td><td><strong>Yes</strong></td></tr>
+    <tr><td><strong>Content trust</strong> (signed images), <strong>customer-managed keys</strong>, <strong>retention policy</strong> (untagged manifests), dedicated data endpoints, connected registries</td><td>—</td><td>—</td><td><strong>Yes</strong></td></tr>
+    <tr><td>Anonymous pull</td><td>—</td><td>Yes</td><td>Yes</td></tr>
+    <tr><td><strong>Artifact cache</strong> (cached pulls from Docker Hub / MCR, optional credentials)</td><td><strong>Yes</strong></td><td><strong>Yes</strong></td><td><strong>Yes</strong></td></tr>
+    <tr><td>Zone redundancy, tokens and scope maps, Entra RBAC per repository</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+    <tr><td>Performance (r/m, concurrency)</td><td>Low</td><td>Medium</td><td>High</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Name: 5-50 alphanumeric characters, <strong>global</strong>; login server <code>&lt;name&gt;.azurecr.io</code>. Changing SKU has no downtime (downgrading from Premium requires removing geo-replicas).</li>
+  <li><strong>Authentication:</strong> Entra ID with the <strong>AcrPull</strong> (pull only), <strong>AcrPush</strong> (push and pull), <strong>AcrDelete</strong>, <strong>AcrImageSigner</strong> roles; <strong>managed identity</strong> for AKS / ACA / App Service / VMs; <strong>service principal</strong> for CI/CD; <strong>admin user</strong> (two passwords; disabled by default; testing only); tokens with scope maps for specific repositories. "Least privilege for AKS to pull" → AcrPull to the cluster identity.</li>
+  <li><strong>ACR Tasks:</strong> <code>az acr build -r acr1 -t app:v1 .</code> builds in the cloud <strong>without local Docker</strong>; automatic tasks on Git <strong>commit</strong>, on <strong>base image update</strong> or on a schedule; multi-step tasks (YAML); <code>az acr run</code>. <strong>Import</strong> from Docker Hub or another registry: <code>az acr import -n acr1 --source docker.io/library/nginx:latest -t nginx:latest</code>.</li>
+  <li>Operate: <code>az acr login -n acr1</code> → <code>docker tag app acr1.azurecr.io/app:v1</code> → <code>docker push acr1.azurecr.io/app:v1</code> · <code>az acr repository list -n acr1</code> · <code>az acr repository show-tags -n acr1 --repository app</code> · <code>az acr repository delete -n acr1 --image app:v1</code> · <code>az acr show-usage</code>. <strong>Defender for Containers</strong> scans for vulnerabilities. <strong>Image lock</strong> (<code>az acr repository update --write-enabled false</code>) prevents overwriting or deleting a tag.</li>
+</ul>
+<h2>3. Azure Container Instances</h2>
+<table>
+  <colgroup>
+    <col style='width:10.79%'>
+    <col style='width:89.21%'>
+  </colgroup>
+  <thead>
+    <tr><th>Aspect</th><th>Detail</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Container group</strong></td><td>Deployment unit: one or more containers (up to 60, <strong>multi-container Linux only</strong>) sharing lifecycle, network (same IP and ports) and volumes; sidecar pattern; <strong>init containers</strong></td></tr>
+    <tr><td>Resources</td><td><strong>CPU and memory</strong> are set per container (<code>--cpu 1 --memory 1.5</code>); the group can reach tens of vCPUs, but above 4 vCPU / 16 GB it depends on regional capacity; billed <strong>per second</strong> of vCPU and GB while running (<strong>compute billing stops when <code>Stopped</code> / <code>Terminated</code></strong>)</td></tr>
+    <tr><td>Images</td><td>Linux (x64) and <strong>Windows</strong>; from ACR with <code>--registry-login-server --registry-username --registry-password</code> or <strong>managed identity</strong> (<code>--acr-identity</code>)</td></tr>
+    <tr><td>Networking</td><td><strong>Public IP</strong> with DNS label (<code>--dns-name-label app1</code> → <code>app1.&lt;region&gt;.azurecontainer.io</code>) and ports (<code>--ports 80 443</code>, max. 5 per IP) <strong>or</strong> deployed in a <strong>VNet</strong> (<strong>Linux only</strong>; <code>--vnet --subnet</code> delegated to <code>Microsoft.ContainerInstance/containerGroups</code>; private IP only — <strong>no public IP / DNS label</strong>, <strong>no Global VNet Peering</strong>)</td></tr>
+    <tr><td>Storage</td><td><strong>Azure Files SMB</strong> (<code>--azure-file-volume-account-name/-key --azure-file-volume-share-name --azure-file-volume-mount-path</code>; <strong>Linux only</strong>) — <strong>cannot mount Azure Blob Storage directly</strong>; also <code>emptyDir</code>, <code>gitRepo</code>, <code>secret</code> volumes</td></tr>
+    <tr><td>Restart</td><td><code>--restart-policy Always</code> (default; services) · <code>OnFailure</code> (tasks) · <code>Never</code> (run once)</td></tr>
+    <tr><td>Configuration</td><td>Variables <code>--environment-variables</code>, secure ones <code>--secure-environment-variables</code>, command <code>--command-line</code>; YAML (<code>az container create - f group.yaml</code>) for multi-container</td></tr>
+    <tr><td>Operate</td><td><code>az container logs -n g1 -g RG1</code> · <code>az container attach</code> (live stdout) · <code>az container exec -n g1 --exec-command "/bin/sh"</code> · <code>az container show --query ipAddress.fqdn</code> · <code>az container restart / stop / start / delete</code></td></tr>
+    <tr><td>Scaling</td><td><strong>No autoscale</strong>: create more groups (or use ACA / AKS); <strong>Spot containers</strong> (preview) and <strong>confidential containers</strong></td></tr>
+    <tr><td>Quotas</td><td>By default 100 container groups and 100 vCPUs per region and subscription (can be raised); no built-in replicas or redundancy (HA = several groups behind your own load balancer)</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Typical case: "run a one-off job / build / batch without managing VMs, billed per second" → ACI with <code>--restart-policy Never</code>. "Persistent data across restarts" → Azure Files volume. "Accessible only inside the VNet" → deploy in the delegated subnet.</li>
+</ul>
+<h2>4. Azure Container Apps</h2>
+<table>
+  <colgroup>
+    <col style='width:11.22%'>
+    <col style='width:49.64%'>
+    <col style='width:39.14%'>
+  </colgroup>
+  <thead>
+    <tr><th>Piece</th><th>What it is</th><th>Detail</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Environment</strong></td><td>Shared secure boundary (network, Log Analytics, Dapr) for several apps</td><td><strong>Workload profiles</strong> (default: Consumption + <strong>Dedicated</strong> D4/D8/E4.../GPU; custom VNet subnet min. <strong><code>/27</code></strong>) or legacy <strong>Consumption only</strong> (VNet subnet min. <strong><code>/23</code></strong>); internal or external VNet; apps in the same environment talk by name</td></tr>
+    <tr><td><strong>Container app</strong></td><td>Image (Linux x64), resources, secrets, identity, <strong>ingress</strong>, scaling</td><td>Several containers per app (sidecar / init) only if they are tightly coupled; <code>az containerapp up</code> creates environment + app in one step</td></tr>
+    <tr><td><strong>Revisions</strong></td><td>Every change to the <code>template</code> (image, env, resources) creates an immutable <strong>revision</strong>; <strong>single</strong> mode (the new one replaces) or <strong>multiple</strong> (several active)</td><td><strong>Traffic splitting</strong> by % between revisions (blue-green, canary), labels with their own URL; "roll back" = send traffic back to the previous one</td></tr>
+    <tr><td><strong>Ingress</strong></td><td><strong>External</strong> (public, managed HTTPS, custom domain and certificate), <strong>Internal</strong> (environment / VNet only) or disabled; HTTP, TCP and gRPC; target port; IP restrictions; sticky sessions</td><td>"only reachable from other apps" → internal</td></tr>
+    <tr><td><strong>Scaling</strong></td><td><strong>Min / max replicas</strong> (min 0 = <strong>scale to zero</strong>; max. 1,000 replicas); <strong>HTTP</strong> rules (concurrent requests), <strong>TCP</strong>, <strong>custom</strong> via <strong>KEDA</strong> scalers (Service Bus, Storage queue, Event Hubs, CPU, memory...). CPU / memory <strong>do not scale to zero</strong></td><td><strong>Default (no custom rules):</strong> built-in HTTP rule (<strong>10 concurrent requests/replica</strong>) with <code>minReplicas=0</code> (scales to zero) and <code>maxReplicas=10</code>; set <code>minReplicas=1</code>+ to avoid cold starts; configurable cooldown &amp; polling</td></tr>
+    <tr><td><strong>Resources</strong></td><td>Fixed combinations in Consumption: <strong>0.25 vCPU / 0.5 Gi</strong> ... up to <strong>4 vCPU / 8 Gi</strong> per replica (memory = 2 × CPU); dedicated workload profiles allow larger CPU/memory ratios</td><td>"0.5 CPU and 2 GiB" is not valid in Consumption (it would be 0.5 / 1 Gi)</td></tr>
+    <tr><td><strong>Storage</strong></td><td><code>EmptyDir</code> (ephemeral within replica) vs persistent <strong>Azure Files (SMB or NFS)</strong> registered on the Environment (<code>az containerapp env storage set</code>) and mounted in the app</td><td>Survives replica restarts and scales across replicas (Azure Files)</td></tr>
+    <tr><td><strong>Jobs</strong></td><td>Containers that <strong>finish</strong>: manual, <strong>scheduled</strong> (cron) or <strong>event-triggered</strong> (KEDA)</td><td>Replace ACI for tasks inside the environment</td></tr>
+    <tr><td><strong>Secrets and identity</strong></td><td>Own secrets or <strong>Key Vault</strong> references; <strong>managed identity</strong> (system / user) for ACR (<code>AcrPull</code>) and other services</td><td>"no credentials in the app"</td></tr>
+    <tr><td><strong>Dapr</strong></td><td>Service invocation, pub/sub, state stores</td><td>Optional</td></tr>
+    <tr><td><strong>Logs</strong></td><td>Console and system in <strong>Log Analytics</strong> (<code>ContainerAppConsoleLogs_CL</code>, <code>ContainerAppSystemLogs_CL</code>) or Azure Monitor; <code>az containerapp logs show</code></td><td>—</td></tr>
+  </tbody>
+</table>
+<pre>az containerapp env create -n env1 -g RG1 -l westeurope [--infrastructure-subnet-resource-id &lt;subnet&gt;] [--internal-only true]
+az containerapp create -n app1 -g RG1 --environment env1 --image acr1.azurecr.io/app:v1 \
+   --registry-server acr1.azurecr.io --registry-identity system --target-port 80 --ingress external \
+   --min-replicas 0 --max-replicas 10 --cpu 0.5 --memory 1.0Gi --scale-rule-name http --scale-rule-http-concurrency 50
+az containerapp update -n app1 -g RG1 --image acr1.azurecr.io/app:v2            # new revision
+az containerapp revision list -n app1 -g RG1 -o table
+az containerapp ingress traffic set -n app1 -g RG1 --revision-weight app1--v1=80 app1--v2=20
+az containerapp job create -n job1 -g RG1 --environment env1 --trigger-type Schedule \
+   --cron-expression "0 2 * * *" --image ... --replica-timeout 1800</pre>
+<h2>5. Commands that show up (ACR and ACI)</h2>
+<table>
+  <colgroup>
+    <col style='width:8.78%'>
+    <col style='width:38.85%'>
+    <col style='width:52.37%'>
+  </colgroup>
+  <thead>
+    <tr><th>Task</th><th>Azure CLI</th><th>PowerShell</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Create registry</td><td><code>az acr create -n acr1 -g RG1 --sku Premium --admin-enabled false</code></td><td><code>New-AzContainerRegistry -ResourceGroupName RG1 -Name acr1 -Sku Premium</code></td></tr>
+    <tr><td>Build and push</td><td><code>az acr build -r acr1 -t app:v1 .</code> · <code>az acr login -n acr1</code> + <code>docker push acr1.azurecr.io/app:v1</code></td><td><code>Connect-AzContainerRegistry -Name acr1</code> + docker push</td></tr>
+    <tr><td>Import and list</td><td><code>az acr import -n acr1 --source docker.io/library/nginx:latest -t nginx:latest</code> · <code>az acr repository list -n acr1</code> · <code>az acr repository show-tags - n acr1 --repository app</code></td><td><code>Get-AzContainerRegistryRepository -RegistryName acr1</code> · <code>Get-AzContainerRegistryTag -RegistryName acr1 -RepositoryName app</code></td></tr>
+    <tr><td>Geo-replicate</td><td><code>az acr replication create -r acr1 -l northeurope</code></td><td><code>New-AzContainerRegistryReplication -RegistryName acr1 -Location northeurope</code></td></tr>
+    <tr><td>Pull permission</td><td><code>az role assignment create --assignee &lt;mi id&gt; --role AcrPull --scope &lt;acr id&gt;</code></td><td><code>New-AzRoleAssignment -ObjectId &lt;mi&gt; -RoleDefinitionName AcrPull -Scope &lt;acr id&gt;</code></td></tr>
+    <tr><td>Create public ACI</td><td><code>az container create -g RG1 -n c1 --image acr1.azurecr.io/app:v1 --cpu 1 --memory 1.5 --dns-name-label app1 --ports 80 --os-type Linux --restart-policy Always --acr-identity &lt;id&gt; --assign-identity &lt;id&gt;</code></td><td><code>$p = New-AzContainerInstancePortObject -Port 80 -Protocol TCP; $c = New-AzContainerInstanceObject -Name c1 -Image ... -RequestCpu 1 - RequestMemoryInGb 1.5 -Port $p; New-AzContainerGroup -ResourceGroupName RG1 -Name c1 -Location westeurope -Container $c -OsType Linux - IPAddressType Public -IPAddressDnsNameLabel app1 -RestartPolicy Always</code></td></tr>
+    <tr><td>ACI in a VNet</td><td><code>az container create ... --vnet vnet1 --subnet sub-aci</code> (without <code>--dns-name-label</code>)</td><td><code>-SubnetId &lt;id&gt;</code></td></tr>
+    <tr><td>ACI with Azure Files</td><td><code>az container create ... --azure-file-volume-account-name st1 --azure-file-volume-account-key &lt;key&gt; --azure-file-volume-share-name share1 --azure-file-volume-mount-path /data</code></td><td><code>New-AzContainerGroupVolumeObject -Name v1 -AzureFileShareName share1 - AzureFileStorageAccountName st1 -AzureFileStorageAccountKey &lt;key&gt;</code></td></tr>
+    <tr><td>Operate ACI</td><td><code>az container logs / attach / exec / show / restart / delete -g RG1 -n c1</code></td><td><code>Get-AzContainerInstanceLog</code> · <code>Get-AzContainerGroup</code> · <code>Restart-AzContainerGroup</code> · <code>Remove-AzContainerGroup</code></td></tr>
+  </tbody>
+</table>
+<h2>6. Decision tree</h2>
+<pre>What does the wording ask for?
+├─ Store your own images privately ...................................... Azure Container Registry
+├─ Registry in several regions / private endpoint / signed images ....... ACR Premium
+├─ Build the image without Docker on the local machine .................. ACR Tasks (az acr build)
+├─ Let AKS / ACA / App Service pull images without credentials .......... Managed identity + AcrPull
+├─ A quick container, task or batch, per-second billing ................. ACI (restart-policy Never / OnFailure)
+├─ Container with a private IP in the VNet .............................. ACI in a delegated subnet (or ACA with VNet)
+├─ Several containers sharing lifecycle and localhost ................... ACI container group (Linux) or ACA sidecar
+├─ Persist a container's data ........................................... Azure Files volume
+├─ HTTP API that scales with load and down to zero ...................... Container Apps (ingress + HTTP rules)
+├─ Process messages from a queue, scale by queue length ................. Container Apps with a KEDA scaler
+├─ Roll out v2 to 10 % of users and roll back ........................... Container Apps: multiple revisions + traffic split
+├─ Scheduled task in a container ........................................ Container Apps Job (schedule)
+├─ Only reachable from other apps in the environment .................... Ingress internal
+└─ Full Kubernetes with kubectl access .................................. AKS</pre>
+<h2>7. Signals → answer</h2>
+<table>
+  <colgroup>
+    <col style='width:47.77%'>
+    <col style='width:52.23%'>
+  </colgroup>
+  <thead>
+    <tr><th>Wording</th><th>Answer</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>"private registry with geo-replication"</td><td>ACR Premium</td></tr>
+    <tr><td>"registry must not be reachable from the internet"</td><td>ACR Premium + private endpoint (and public access disabled)</td></tr>
+    <tr><td>"least privilege for the container app to pull images"</td><td>AcrPull to its managed identity</td></tr>
+    <tr><td>"admin user credentials in the deployment"</td><td>Bad practice: use an identity / service principal</td></tr>
+    <tr><td>"build the image in Azure from the Dockerfile"</td><td><code>az acr build</code></td></tr>
+    <tr><td>"automatically rebuild when the base image updates"</td><td>ACR Task with a base image trigger</td></tr>
+    <tr><td>"delete untagged manifests automatically"</td><td>Retention policy (Premium)</td></tr>
+    <tr><td>"run a container for a few minutes and bill only for that"</td><td>ACI, restart policy Never</td></tr>
+    <tr><td>"container needs a public DNS name"</td><td>ACI with <code>--dns-name-label</code></td></tr>
+    <tr><td>"container group with Windows and Linux containers"</td><td>Impossible: multi-container is Linux only</td></tr>
+    <tr><td>"ACI must access resources in the VNet only"</td><td>ACI in a delegated subnet (no public IP)</td></tr>
+    <tr><td>"data must survive container restarts"</td><td>Azure Files volume</td></tr>
+    <tr><td>"scale to zero when idle"</td><td>Container Apps (min replicas 0)</td></tr>
+    <tr><td>"scale on HTTP concurrent requests / queue length"</td><td>Container Apps scale rule HTTP / custom (KEDA)</td></tr>
+    <tr><td>"0.5 vCPU with 2 GiB" rejected</td><td>Fixed combinations: 0.5 vCPU → 1 Gi</td></tr>
+    <tr><td>"run two versions and split traffic"</td><td>Multiple revision mode + traffic weights</td></tr>
+    <tr><td>"container app only reachable inside the environment"</td><td>Ingress internal</td></tr>
+    <tr><td>"nightly job in a container inside the environment"</td><td>Scheduled Container Apps Job</td></tr>
+    <tr><td>"ACI needs more replicas automatically"</td><td>No autoscale in ACI → ACA</td></tr>
+  </tbody>
+</table>
+<h2>8. Mistakes to avoid</h2>
+<ol>
+  <li>Choosing ACI when autoscale, revisions or scale to zero are required: that is Container Apps.</li>
+  <li>Expecting Private Link, geo-replication or content trust in ACR Basic / Standard.</li>
+  <li>Using the ACR admin user in production instead of managed identity + AcrPull.</li>
+  <li>Asking for a public IP and a VNet at the same time in a container group, or multi-container on Windows.</li>
+  <li>Forgetting the Azure Files volume and losing data on restart.</li>
+  <li>Setting CPU / memory outside the allowed combinations in Container Apps (memory = 2 × vCPU).</li>
+  <li>Assuming CPU or memory can scale to zero in Container Apps (only HTTP, TCP and event scalers).</li>
+  <li>Leaving ingress external when the wording asks for internal-only access.</li>
+</ol>
+</body></html>

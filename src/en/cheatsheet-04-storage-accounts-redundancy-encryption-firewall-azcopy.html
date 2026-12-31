@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html><head><meta charset='utf-8'>
+<title>Cheatsheet AZ-104 — 04 · Storage accounts: types, redundancy, encryption, object replication, firewall, Storage Explorer and AzCopy</title>
+<link rel='stylesheet' href='../../styles/cheatsheet.css'>
+</head><body>
+<h1>Cheatsheet AZ-104 — 04 · Storage accounts: types, redundancy, encryption, object replication, firewall, Storage Explorer and AzCopy</h1>
+<h2>1. Account types</h2>
+<table>
+  <colgroup>
+    <col style='width:21.15%'>
+    <col style='width:25.76%'>
+    <col style='width:18.27%'>
+    <col style='width:34.82%'>
+  </colgroup>
+  <thead>
+    <tr><th>Type</th><th>Services</th><th>Redundancy</th><th>When</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Standard general-purpose v2</strong> (StorageV2)</td><td>Blob (incl. Data Lake Gen2), Files, Queue, Table</td><td>LRS, ZRS, GRS, RA-GRS, GZRS, RA-GZRS</td><td>The default option for almost everything; the only one with <strong>geo-redundancy</strong> and <strong>access tiers</strong></td></tr>
+    <tr><td><strong>Premium block blobs</strong> (BlockBlobStorage)</td><td>Block and append blobs</td><td>LRS, ZRS</td><td>Many transactions, small objects, consistently low latency. <strong>No tiers</strong></td></tr>
+    <tr><td><strong>Dedicated file shares</strong> (FileStorage)</td><td>Azure Files only: SSD (<code>Premium v1 / PremiumV2</code>) and HDD (<code>StandardV2</code>)</td><td>SSD: LRS, ZRS · HDD v2: LRS, ZRS, GRS, GZRS</td><td>Provisioned file shares; high IOPS on SSD; <strong>NFS 4.1</strong> GA on SSD (preview on HDD v2 LRS)</td></tr>
+    <tr><td><strong>Premium page blobs</strong></td><td>Page blobs only</td><td>LRS (ZRS in some regions)</td><td>Unmanaged disks / VHD; rare today</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>Legacy:</strong> General-purpose v1 (retires <strong>October 13, 2026</strong>) and legacy Blob Storage → <strong>upgrade to GPv2</strong> (no downtime, <strong>irreversible</strong>). Classic (ASM) accounts were retired in August 2024. Account kind cannot be changed to/from FileStorage or BlockBlobStorage after creation: create another account and copy.</li>
+  <li><strong>Name:</strong> 3-24 characters, lowercase letters and numbers only, <strong>unique across all of Azure</strong>. Endpoints: <code>https://&lt;account&gt;.blob.core.windows.net</code>, <code>.file.</code>, <code>.queue.</code>, <code>.table.</code>, <code>.dfs.</code> (Data Lake) and <code>.z&lt;n&gt;.web.</code> (static website, <code>$web</code> container).</li>
+  <li>Default limits: <strong>250</strong> accounts per region and subscription (500 on request), <strong>5 PiB</strong> per account, 20,000-40,000 requests/s, 400 IP rules and 400 VNet rules per account.</li>
+  <li>At creation: performance (Standard / Premium), redundancy, default <strong>access tier</strong> (Hot / Cool / Cold), <strong>hierarchical namespace</strong> (Data Lake: real folders, POSIX ACLs; upgrading later temporarily blocks writes and requires disabling soft delete/snapshots first; once enabled, <strong>cannot be disabled</strong>), secure transfer (HTTPS) on, minimum TLS 1.2, anonymous blob access <strong>disabled</strong>, key access allowed, <strong>infrastructure encryption</strong> (only at account or encryption scope creation), <strong>large file shares</strong>.</li>
+</ul>
+<h2>2. Redundancy</h2>
+<table>
+  <colgroup>
+    <col style='width:8.2%'>
+    <col style='width:38.71%'>
+    <col style='width:8.78%'>
+    <col style='width:27.05%'>
+    <col style='width:17.27%'>
+  </colgroup>
+  <thead>
+    <tr><th>Option</th><th>Copies</th><th>Durability</th><th>Survives</th><th>Read from secondary</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>LRS</strong></td><td>3 in one datacenter</td><td>11 nines</td><td>Disk, node or rack failure</td><td>—</td></tr>
+    <tr><td><strong>ZRS</strong></td><td>3 across <strong>3 zones</strong> in the region</td><td>12 nines</td><td>Datacenter / zone outage</td><td>—</td></tr>
+    <tr><td><strong>GRS</strong></td><td>LRS + 3 <strong>asynchronous</strong> LRS copies in the paired region</td><td>16 nines</td><td>Regional outage (with failover)</td><td>No</td></tr>
+    <tr><td><strong>RA-GRS</strong></td><td>GRS + <code>-secondary</code> endpoint</td><td>16 nines</td><td>Same, and also <strong>reads</strong> without failover</td><td><strong>Yes</strong></td></tr>
+    <tr><td><strong>GZRS</strong></td><td>ZRS + 3 LRS copies in the paired region</td><td>16 nines</td><td>Zone and region</td><td>No</td></tr>
+    <tr><td><strong>RA-GZRS</strong></td><td>GZRS + read</td><td>16 nines</td><td>Zone and region, read always</td><td><strong>Yes</strong></td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>Restrictions:</strong> Premium only LRS / ZRS. <strong>Azure Files does not support RA-GRS or RA-GZRS</strong> (it never reads from the secondary). The <strong>Archive</strong> tier does not exist in ZRS / GZRS / RA-GZRS. Geo copies are <strong>asynchronous</strong>: RPO ≈ 15 min (<strong>Last Sync Time</strong> shows how far replication has reached).</li>
+  <li><strong>Changing redundancy:</strong> <code>LRS ↔ GRS / RA-GRS</code> and <code>ZRS ↔ GZRS / RA-GZRS</code> are direct switches in Settings → Redundancy; moving between non-zonal and zonal (<code>LRS ↔ ZRS</code>, <code>GRS ↔ GZRS</code>) requires a <strong>live conversion</strong> (~72 h + 72 h cooldown); cross-changes (<code>LRS ↔ GZRS</code> or <code>GRS ↔ ZRS</code>) require <strong>2 steps</strong> (e.g. <code>LRS → GRS</code>, then convert <code>GRS → GZRS</code>). Any Archive blobs must be rehydrated before moving to ZRS / GZRS. No Standard ↔ Premium conversion: new account + copy (AzCopy).</li>
+  <li><strong>Failover (GRS / GZRS, incl. ADLS Gen2 / HNS):</strong> <strong>Unplanned failover</strong> (primary region down) promotes the secondary, converts the account to <strong>LRS</strong> (you must reconfigure GRS / GZRS) and may lose data written after <code>Last Sync Time</code>. <strong>Planned failover</strong> (both regions healthy, DR drills) has <strong>zero data loss</strong> and <strong>keeps GRS / GZRS automatically</strong>. With RA-GRS / RA-GZRS you can read from <code>-secondary</code> without failing over. Blocked by: Object Replication, Azure File Sync, PITR, WORM immutability, or blobs in Archive.</li>
+</ul>
+<h2>3. Encryption</h2>
+<table>
+  <colgroup>
+    <col style='width:18.13%'>
+    <col style='width:29.93%'>
+    <col style='width:51.94%'>
+  </colgroup>
+  <thead>
+    <tr><th>Mechanism</th><th>What it is</th><th>Detail</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>SSE with Microsoft-managed keys</strong></td><td>AES-256 encryption at rest <strong>always on</strong>, no cost or configuration</td><td>Cannot be disabled</td></tr>
+    <tr><td><strong>Customer-managed keys (CMK)</strong></td><td>Your key in <strong>Key Vault</strong> (or Managed HSM) + the account's <strong>managed identity</strong></td><td>The vault needs <strong>soft delete and purge protection</strong>; automatic rotation if you reference the key without a version; revoking the key = data inaccessible</td></tr>
+    <tr><td><strong>Customer-provided keys</strong></td><td>The client sends the key in each request (blobs only)</td><td>For apps that manage their own keys; not for the general exam</td></tr>
+    <tr><td><strong>Infrastructure (double) encryption</strong></td><td>Second encryption layer at the infrastructure level (two distinct algorithms/keys)</td><td>Only enabled <strong>at account creation</strong> or <strong>at Encryption Scope creation</strong> (immutable once created)</td></tr>
+    <tr><td><strong>Encryption scopes</strong></td><td>Different keys (MMK or CMK) per container or blob within the same account</td><td>Isolate data from several customers in one account; can enable infrastructure encryption at scope creation</td></tr>
+    <tr><td><strong>In transit</strong></td><td><strong>Secure transfer required</strong> (HTTPS and encrypted SMB 3.x only), minimum TLS</td><td>Disable it only for legacy SMB 2.1 (and only within the region)</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Access keys, SAS and RBAC are <strong>authorization</strong>, not encryption. Azure Disk Encryption and encryption at host belong to <strong>VM disks</strong>, not to the account (cheatsheet 08).</li>
+</ul>
+<h2>4. Object replication (blobs)</h2>
+<table>
+  <colgroup>
+    <col style='width:9.93%'>
+    <col style='width:90.07%'>
+  </colgroup>
+  <thead>
+    <tr><th>Aspect</th><th>Rule</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>What it copies</td><td><strong>Block blobs</strong> (not append, not page, not snapshots) from a source container to a destination one, <strong>asynchronously</strong>, with their versions and metadata</td></tr>
+    <tr><td>Requirements</td><td><strong>Blob versioning</strong> on source and destination, <strong>change feed</strong> on source; GPv2 or Premium block blob accounts; <strong>no</strong> hierarchical namespace</td></tr>
+    <tr><td>Topology</td><td>Same or different region, same or different subscription, even another tenant (if allowed). One source → maximum <strong>2</strong> destination accounts; <strong>1,000 rules</strong> per policy</td></tr>
+    <tr><td>Filters</td><td>Name prefix and minimum creation date; by default only <strong>new</strong> blobs (existing ones can be included)</td></tr>
+    <tr><td>Destination</td><td>Becomes <strong>read-only</strong> while a policy exists (writing returns 409); an already replicated blob can be archived at the destination, but its later changes no longer replicate</td></tr>
+    <tr><td>Purpose</td><td>Reduce latency per region, process in several regions, distribute results, <strong>compliance</strong> / data copy; <strong>does not replace GRS</strong> (it is per container and you control it)</td></tr>
+    <tr><td>Breaks if</td><td>A <strong>source</strong> blob is in <strong>Archive</strong> (never replicates; archiving an already-replicated destination blob is allowed and simply stops future updates to it), there is an immutability policy on the destination, or account failover is used</td></tr>
+  </tbody>
+</table>
+<h2>5. Account firewall and networking</h2>
+<table>
+  <colgroup>
+    <col style='width:11.94%'>
+    <col style='width:53.38%'>
+    <col style='width:34.68%'>
+  </colgroup>
+  <thead>
+    <tr><th>Setting</th><th>Options</th><th>Detail</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Public network access</strong></td><td>Enabled from all networks · Enabled from <strong>selected virtual networks and IP addresses</strong> · <strong>Disabled</strong></td><td>Disabled = private endpoints only</td></tr>
+    <tr><td><strong>Virtual network rules</strong></td><td>Subnets with the <code>Microsoft.Storage</code> <strong>service endpoint</strong> (same region) or <code>Microsoft.Storage.Global</code> (any region)</td><td>Traffic arrives with a <strong>private</strong> source IP; up to 400 rules; VNets from any subscription or tenant</td></tr>
+    <tr><td><strong>IP network rules</strong></td><td><strong>Public</strong> IPv4 addresses: a single IP or a CIDR range of <strong>/30 or larger</strong> (not /31 or /32, no private ranges); they do not work for clients in the same Azure region (those use VNet rules)</td><td>For on-prem: the public egress IP (or the ExpressRoute Microsoft peering NAT IPs); up to 400</td></tr>
+    <tr><td><strong>Resource instance rules</strong></td><td>Allow specific Azure resources (Synapse, Backup vaults, etc.) by identity</td><td>For services that cannot be isolated by IP / VNet</td></tr>
+    <tr><td><strong>Exceptions</strong></td><td>"Allow Azure services on the <strong>trusted services list</strong>" · read access to <strong>resource logs</strong> · read access to <strong>metrics</strong></td><td>Backup, Monitor, Defender, Site Recovery... keep working with the network closed</td></tr>
+    <tr><td><strong>Private endpoint</strong></td><td>NIC with a private IP in your VNet per sub-resource (blob, file, dfs, queue, table, web) + private zone <code>privatelink.&lt;service&gt;.core.windows.net</code></td><td>Access from on-prem via VPN / ExpressRoute and from peered VNets; creating a PE does <strong>not</strong> disable <code>Public network access</code> automatically (set it to <strong>Disabled</strong> for "no public endpoint", cheatsheet 13)</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>With the firewall enabled, the <strong>portal, Storage Explorer and AzCopy from your PC</strong> fail ("not authorized") until you add your <strong>public IP</strong> to the rules (or use "Add your client IP address").</li>
+  <li><strong>Service endpoint</strong> = still the public endpoint, but it only accepts those subnets; free; does not work from on-prem. <strong>Private endpoint</strong> = private IP, private DNS, cost per hour and per GB; works from on-prem.</li>
+  <li>Other account switches: <strong>Allow Blob anonymous access</strong> (if Disabled no container can be public), <strong>Allow storage account key access</strong> (Disabled = Entra ID and user delegation SAS only), <strong>Default to Microsoft Entra authorization in the portal</strong>, <strong>Allow cross-tenant replication</strong>.</li>
+</ul>
+<h2>6. Storage Explorer, AzCopy and bulk transfer</h2>
+<table>
+  <colgroup>
+    <col style='width:16.69%'>
+    <col style='width:32.23%'>
+    <col style='width:51.08%'>
+  </colgroup>
+  <thead>
+    <tr><th>Tool</th><th>How it authenticates</th><th>Purpose</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Azure Storage Explorer</strong> (desktop app)</td><td>Subscription (Entra ID), name + key, <strong>SAS URI</strong>, connection string, emulator</td><td>Browse and manage blobs, files, queues and tables; upload / download; change tier; create SAS and stored access policies; Data Lake ACLs; view soft-deleted items; share snapshots. To view data with Entra ID it needs the <strong>Storage Blob Data Reader</strong> role (plain Reader does not see data)</td></tr>
+    <tr><td><strong>AzCopy v10</strong> (command line)</td><td><strong>Never supports account keys or connection strings</strong> — only Entra ID (<code>AZCOPY_AUTO_LOGIN_TYPE=DEVICE|MSI|SPN|AZCLI</code> or legacy <code>azcopy login [--identity]</code>) or <strong>SAS</strong>; Files: SAS or Entra (<code>Storage File Data Privileged Contributor</code>)</td><td>Bulk, scriptable copies: local ↔ blob / Files, <strong>blob ↔ blob</strong> between accounts (server to server), <strong>S3 / Google Cloud → Azure</strong>, incremental sync, resume jobs</td></tr>
+    <tr><td><strong>Azure Import/Export</strong></td><td>Your own BitLocker-encrypted SATA/SSD drives + the WAImportExport tool</td><td>Import to Blob or Files, export Blob only; when you do not want Microsoft hardware</td></tr>
+    <tr><td><strong>Data Box Disk / Data Box 120 / Data Box 525</strong></td><td>Microsoft devices (up to 40 TB on SSD drives · <strong>120 TB</strong> usable · <strong>525 TB</strong> usable; the 80 TB Data Box and Data Box Heavy are retired or being retired)</td><td>Tens or hundreds of TB with little bandwidth; Data Box Gateway = <strong>online</strong> virtual appliance</td></tr>
+    <tr><td><strong>Azure Storage Mover</strong></td><td>Managed service</td><td>Migrate on-prem SMB / NFS shares to Azure Files or Blob over the network</td></tr>
+  </tbody>
+</table>
+<pre>export AZCOPY_AUTO_LOGIN_TYPE=MSI              # or DEVICE|SPN|AZCLI (legacy: azcopy login [--identity])
+azcopy copy "C:\data" "https://st1.blob.core.windows.net/cont?&lt;SAS&gt;" --recursive
+azcopy copy "https://src.blob.core.windows.net/c1?&lt;SAS&gt;" "https://dst.blob.core.windows.net/c2?&lt;SAS&gt;" --recursive
+azcopy sync "C:\data" "https://st1.blob.core.windows.net/cont?&lt;SAS&gt;" --recursive --delete-destination=true
+azcopy copy ... --block-blob-tier Cool --include-pattern "*.pdf" --put-md5 --cap-mbps 100
+azcopy make "https://st1.blob.core.windows.net/new?&lt;SAS&gt;"     · azcopy list ... · azcopy remove ...
+azcopy jobs list · azcopy jobs resume &lt;jobId&gt;                 # resume an interrupted copy</pre>
+<ul>
+  <li><code>copy</code> overwrites by default; <code>sync</code> is <strong>one-way</strong> and incremental (compares last-modified time) and only deletes at the destination with <code>--delete-destination</code>. <strong>Account-to-account</strong> copies do not go through your PC. Remember: AzCopy v10 <strong>never</strong> accepts account keys or connection strings (only Entra ID or SAS).</li>
+  <li>Choosing: a few GB or TB with good bandwidth → AzCopy / Storage Explorer; tens of TB and little network → Data Box Disk / Data Box 120; hundreds of TB → Data Box 525; "no third-party hardware", "use our own drives" → Import/Export; continuous migration of a file server → Azure File Sync.</li>
+</ul>
+<h2>7. Commands that show up</h2>
+<table>
+  <colgroup>
+    <col style='width:10.5%'>
+    <col style='width:51.94%'>
+    <col style='width:37.55%'>
+  </colgroup>
+  <thead>
+    <tr><th>Task</th><th>PowerShell (Az.Storage)</th><th>Azure CLI</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Create account</td><td><code>New-AzStorageAccount -ResourceGroupName RG1 -Name st1 -Location westeurope -SkuName Standard_GRS -Kind StorageV2 -AccessTier Hot - MinimumTlsVersion TLS1_2 -AllowBlobPublicAccess $false</code></td><td><code>az storage account create -n st1 -g RG1 -l westeurope --sku Standard_GRS --kind StorageV2 --access-tier Hot --min-tls-version TLS1_2 --allow-blob-public-access false</code></td></tr>
+    <tr><td>Change redundancy or tier</td><td><code>Set-AzStorageAccount -ResourceGroupName RG1 -Name st1 -SkuName Standard_GRS</code> · <code>-AccessTier Cool</code> · to ZRS / GZRS (conversion): <code>Start-AzStorageAccountMigration -ResourceGroupName RG1 -AccountName st1 - TargetSku Standard_ZRS</code></td><td><code>az storage account update -n st1 -g RG1 --sku Standard_RAGRS</code> · <code>--access-tier Cool</code> · to ZRS / GZRS: <code>az storage account migration start -n st1 -g RG1 --sku Standard_ZRS</code></td></tr>
+    <tr><td>Upgrade GPv1 → GPv2</td><td><code>Set-AzStorageAccount -ResourceGroupName RG1 -Name st1 -UpgradeToStorageV2</code></td><td><code>az storage account update -n st1 -g RG1 --set kind=StorageV2</code></td></tr>
+    <tr><td>Firewall</td><td><code>Update-AzStorageAccountNetworkRuleSet -ResourceGroupName RG1 -Name st1 - DefaultAction Deny -Bypass AzureServices</code> · <code>Add-AzStorageAccountNetworkRule ... -IPAddressOrRange 203.0.113.0/24</code> · <code>-VirtualNetworkResourceId &lt;subnet id&gt;</code></td><td><code>az storage account update -n st1 --default-action Deny --bypass AzureServices</code> · <code>az storage account network-rule add -n st1 --ip-address 203.0.113.0/24</code> · <code>--vnet-name vnet1 --subnet sub1</code></td></tr>
+    <tr><td>Failover</td><td><code>Invoke-AzStorageAccountFailover -ResourceGroupName RG1 -Name st1</code> (planned: <code>-FailoverType Planned</code>)</td><td><code>az storage account failover -n st1 -g RG1</code> (planned: <code>--failover-type Planned</code>)</td></tr>
+    <tr><td>Endpoints and keys</td><td><code>(Get-AzStorageAccount -ResourceGroupName RG1 -Name st1).PrimaryEndpoints</code> · <code>Get-AzStorageAccountKey</code></td><td><code>az storage account show -n st1 --query primaryEndpoints</code> · <code>az storage account keys list -n st1</code></td></tr>
+    <tr><td>Object replication</td><td><code>New-AzStorageObjectReplicationPolicy -ResourceGroupName RG1 -StorageAccountName dst -SourceAccount src -Rule &lt;rule&gt;</code> → then apply generated <code>policyId</code>/<code>ruleId</code> on <code>src</code></td><td><code>az storage account or-policy create --account-name dst --source-account src --source-container c1 --destination-container c2</code> → then apply generated <code>policyId</code>/<code>ruleId</code> on <code>src</code></td></tr>
+    <tr><td>PowerShell context</td><td><code>$ctx = New-AzStorageContext -StorageAccountName st1 -UseConnectedAccount</code> (Entra) · <code>-StorageAccountKey &lt;key&gt;</code> · <code>-SasToken &lt;sas&gt;</code></td><td>CLI: <code>--auth-mode login</code> (Entra) · <code>--account-key</code> · <code>--sas-token</code> · <code>--connection-string</code></td></tr>
+  </tbody>
+</table>
+<h2>8. Decision tree</h2>
+<pre>What does the wording ask for?
+├─ Blobs, queues, tables and files, geo-redundancy, tiers .............. Standard general-purpose v2
+├─ NFS, high IOPS on files ............................................. Dedicated file shares (FileStorage, SSD)
+├─ Many small transactions, minimal latency on blobs ................... Premium block blobs
+├─ Survive a datacenter outage within the region ....................... ZRS
+├─ Survive a regional outage and be able to READ meanwhile ............. RA-GRS / RA-GZRS
+├─ Survive region + zone ............................................... GZRS
+├─ Data that cannot leave the region ................................... LRS or ZRS
+├─ Copy specific containers to another account or region ............... Object replication (versioning + change feed)
+├─ Encryption with our own key ......................................... CMK in Key Vault + managed identity
+├─ Double encryption required by compliance ............................ Infrastructure encryption (at account or scope creation)
+├─ Only reachable from our VNet ........................................ Firewall: selected networks + service endpoint
+├─ No public endpoint, access from on-prem ............................. Private endpoint + private DNS + Public network access Disabled
+├─ Backup / Monitor must keep working with the firewall closed ......... Exception: trusted Microsoft services
+├─ Copy TB over the network in a scriptable way ........................ AzCopy
+└─ Hundreds of TB with little bandwidth ................................ Data Box 120 / 525, or Import-Export with your own drives</pre>
+<h2>9. Signals → answer</h2>
+<table>
+  <colgroup>
+    <col style='width:46.04%'>
+    <col style='width:53.96%'>
+  </colgroup>
+  <thead>
+    <tr><th>Wording</th><th>Answer</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>"minimize cost", "data can be reconstructed"</td><td>LRS</td></tr>
+    <tr><td>"survive a datacenter outage", "zone failure"</td><td>ZRS (or GZRS if the region too)</td></tr>
+    <tr><td>"read access during a regional outage"</td><td>RA-GRS / RA-GZRS</td></tr>
+    <tr><td>"Azure Files", "read from secondary region"</td><td>Impossible: Files does not support RA-*; use GRS + failover</td></tr>
+    <tr><td>"archive tier" + "ZRS"</td><td>Incompatible: Archive only LRS / GRS / RA-GRS</td></tr>
+    <tr><td>"change from LRS to GRS"</td><td>Settings → Redundancy (no recreation)</td></tr>
+    <tr><td>"change from Standard to Premium"</td><td>New account + AzCopy</td></tr>
+    <tr><td>"after failover the account is LRS"</td><td>Normal for <strong>unplanned</strong> failover: reconfigure GRS / GZRS afterwards (planned failover keeps GRS / GZRS)</td></tr>
+    <tr><td>"NFS file share"</td><td>Dedicated file shares (FileStorage: SSD GA; HDD v2 LRS preview)</td></tr>
+    <tr><td>"hierarchical namespace", "ACLs on folders", "analytics"</td><td>Data Lake Storage Gen2 (GPv2 + HNS)</td></tr>
+    <tr><td>"replicate blobs from container A to container B in another region"</td><td>Object replication</td></tr>
+    <tr><td>"object replication fails", "destination 409"</td><td>Missing versioning / change feed, blob in Archive, or writing to the destination</td></tr>
+    <tr><td>"encrypt with keys we control", "rotate keys"</td><td>Customer-managed keys in Key Vault</td></tr>
+    <tr><td>"storage not accessible from the portal after enabling firewall"</td><td>Add the client's public IP (or trusted services for services)</td></tr>
+    <tr><td>"VM in a VNet must reach storage, no public access from internet"</td><td>Service endpoint + VNet rule (or private endpoint)</td></tr>
+    <tr><td>"on-premises access through private IP"</td><td>Private endpoint + VPN / ExpressRoute + DNS</td></tr>
+    <tr><td>"Azure Backup fails after restricting network"</td><td>Exception "trusted Microsoft services"</td></tr>
+    <tr><td>"copy 50 TB, 10 Mbps link"</td><td>Data Box</td></tr>
+    <tr><td>"sync a local folder to a container daily"</td><td><code>azcopy sync</code> (scheduled)</td></tr>
+    <tr><td>"copy between two storage accounts without downloading"</td><td><code>azcopy copy</code> account to account (with SAS on both sides)</td></tr>
+    <tr><td>"Storage Explorer: Reader cannot see blobs"</td><td>Add Storage Blob Data Reader or use the key</td></tr>
+  </tbody>
+</table>
+<h2>10. Mistakes to avoid</h2>
+<ol>
+  <li>Choosing RA-GRS for Azure Files or Archive on a ZRS account.</li>
+  <li>Believing GRS allows reading from the secondary without failover: that is <strong>RA</strong>-GRS.</li>
+  <li>Thinking an <strong>unplanned</strong> failover leaves the account as GRS / GZRS: it converts to LRS and must be reconfigured (whereas a <strong>planned</strong> failover keeps GRS / GZRS automatically).</li>
+  <li>Trying to convert a Standard account to Premium or change its kind to/from FileStorage or BlockBlobStorage: new account + copy.</li>
+  <li>Configuring object replication without versioning on both accounts and change feed on the source, or writing to the destination container.</li>
+  <li>Forgetting that infrastructure encryption can only be enabled at account or encryption scope creation (immutable), or that enabling HNS cannot be reversed (and upgrading to HNS temporarily blocks writes and requires disabling soft delete/snapshots first).</li>
+  <li>Creating a Private Endpoint assuming it blocks public traffic automatically (you must set <code>Public network access = Disabled</code>), or closing the firewall and forgetting trusted services (Backup, Monitor) or your client IP.</li>
+  <li>Trying to pass an account key or connection string to AzCopy v10 (only Entra ID or SAS), using <code>azcopy sync</code> expecting two-way sync, or expecting <code>azcopy copy</code> to delete extra destination files.</li>
+  <li>Sending 500 TB over a slow line instead of using Data Box.</li>
+</ol>
+</body></html>

@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html><head><meta charset='utf-8'>
+<title>Cheatsheet AZ-104 — 01 · Microsoft Entra ID: usuarios, grupos, licencias, invitados y SSPR</title>
+<link rel='stylesheet' href='../../styles/cheatsheet.css'>
+</head><body>
+<h1>Cheatsheet AZ-104 — 01 · Microsoft Entra ID: usuarios, grupos, licencias, invitados y SSPR</h1>
+<h2>1. Tenant, ediciones y dominios</h2>
+<table>
+  <colgroup>
+    <col style='width:58.56%'>
+    <col style='width:34.1%'>
+    <col style='width:3.74%'>
+    <col style='width:3.6%'>
+  </colgroup>
+  <thead>
+    <tr><th>Función</th><th>Free</th><th>P1</th><th>P2</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Usuarios, grupos, B2B, Security Defaults, registro de dispositivos, SSO básico</td><td>✓</td><td>✓</td><td>✓</td></tr>
+    <tr><td><strong>Smart Lockout</strong> y lista global de contraseñas prohibidas</td><td>✓</td><td>✓</td><td>✓</td></tr>
+    <tr><td>SSPR: <strong>cambio</strong> de contraseña (el usuario la conoce)</td><td>✓</td><td>✓</td><td>✓</td></tr>
+    <tr><td>SSPR: <strong>reset</strong> de contraseña para usuarios cloud</td><td>✗ (sí con M365 Business Standard o superior)</td><td>✓</td><td>✓</td></tr>
+    <tr><td>SSPR con <strong>writeback</strong> a AD DS</td><td>✗</td><td>✓</td><td>✓</td></tr>
+    <tr><td><strong>Grupos dinámicos</strong> (usuarios o dispositivos)</td><td>✗</td><td>✓</td><td>✓</td></tr>
+    <tr><td><strong>Group-based licensing</strong></td><td>✗ (sí con Office 365 / M365 E3 o superior)</td><td>✓</td><td>✓</td></tr>
+    <tr><td>Grupos <strong>role-assignable</strong> (roles de Entra a grupos)</td><td>✗</td><td>✓</td><td>✓</td></tr>
+    <tr><td><strong>Administrative units</strong> (licencia para cada admin delegado)</td><td>✗</td><td>✓</td><td>✓</td></tr>
+    <tr><td><strong>Conditional Access</strong>, Application Proxy, Entra Connect Health</td><td>✗</td><td>✓</td><td>✓</td></tr>
+    <tr><td>Self-service group management, <strong>expiración</strong> y <strong>naming policy</strong> de grupos M365</td><td>✗</td><td>✓</td><td>✓</td></tr>
+    <tr><td>Password Protection: lista <strong>personalizada</strong> y agente on-prem</td><td>✗</td><td>✓</td><td>✓</td></tr>
+    <tr><td><strong>PIM</strong>, <strong>Identity Protection</strong>, <strong>Access Reviews</strong></td><td>✗</td><td>✗</td><td>✓</td></tr>
+  </tbody>
+</table>
+<p><strong>Regla:</strong> P1 va incluido en Microsoft 365 E3 / EMS E3; P2 en Microsoft 365 E5 / EMS E5. Si el enunciado dice "minimize licensing costs" y pide grupos dinámicos, CA o writeback, la respuesta mínima es <strong>P1</strong>; si pide PIM o detección de riesgo, <strong>P2</strong>.</p>
+<ul>
+  <li><strong>Dominio personalizado:</strong> se verifica con un registro <strong>TXT</strong> (o MX) en el DNS público; el inicial <code>&lt;tenant&gt;.onmicrosoft.com</code> no se puede borrar ni renombrar. Un dominio solo puede verificarse en <strong>un</strong> tenant; los subdominios de un dominio verificado se verifican solos. "Make primary" fija el sufijo UPN por defecto.</li>
+  <li><strong>User settings:</strong> "Restrict non-admin users from creating tenants" (recomendado Yes), "Users can register applications", "Restrict access to Microsoft Entra administration portal". Un usuario puede ser <strong>member</strong> de su tenant y <strong>guest</strong> en otros.</li>
+  <li><strong>Global Administrator ≠ Owner de suscripciones.</strong> Un GA no ve recursos de Azure por defecto: necesita <strong>elevate access</strong> (User Access Administrator en el ámbito raíz; ver cheatsheet 02). Microsoft recomienda menos de 5 GA.</li>
+</ul>
+<h2>2. Usuarios: tipos, ciclo de vida y roles</h2>
+<table>
+  <colgroup>
+    <col style='width:8.06%'>
+    <col style='width:16.4%'>
+    <col style='width:37.12%'>
+    <col style='width:38.42%'>
+  </colgroup>
+  <thead>
+    <tr><th></th><th>Cloud-only</th><th>Sincronizado (híbrido)</th><th>Invitado (B2B)</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Se crea</td><td>Portal, CSV masivo, PowerShell / CLI</td><td>En AD DS; lo trae Entra Connect / Cloud Sync</td><td>Invitación (portal, CSV, <code>New-MgInvitation</code>)</td></tr>
+    <tr><td>Se edita</td><td>En Entra ID</td><td><strong>Solo en AD DS</strong> (atributos en gris en el portal); excepciones cloud: licencias, roles, usage location</td><td>En Entra ID (atributos locales) y en su tenant de origen</td></tr>
+    <tr><td>userType</td><td>Member</td><td>Member</td><td><strong>Guest</strong> (UPN <code>nombre_dominio.com#EXT#@tenant.onmicrosoft.com</code>)</td></tr>
+    <tr><td>Autentica en</td><td>Entra ID</td><td>Entra ID (PHS) / on-prem (PTA, federación)</td><td>Su proveedor: Entra, MSA, Google, SAML/WS-Fed, código por email</td></tr>
+    <tr><td>Señal</td><td>"cloud identity", "no on-premises"</td><td>"synchronized from AD DS", "attribute is read-only"</td><td>"partner", "external user", "collaborate"</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>Bulk operations</strong> (Users → Bulk operations): plantilla CSV para <strong>create</strong>, <strong>invite</strong>, <strong>delete</strong> y <strong>download</strong>. La fila 1 (<code>version:v1.0</code>) y la fila 2 (cabeceras) <strong>no</strong> deben eliminarse ni alterarse; timeout de 1 hora por trabajo (~50 000 usuarios/h).</li>
+  <li><strong>Borrado:</strong> el usuario queda en <strong>Deleted users 30 días</strong> y se puede <strong>restaurar</strong> con sus propiedades y pertenencias; después (o con "Delete permanently") desaparece. "Block sign in" si lo que se pide es impedir el acceso sin borrar.</li>
+  <li><strong>Usage location</strong> es obligatorio para asignar licencia y <strong>no se sincroniza</strong> desde AD DS → error "license cannot be assigned" en un usuario sincronizado.</li>
+  <li>Reset por administrador → contraseña temporal + "change password at next sign-in". Si el enunciado pide "least privileged role", usa la tabla:</li>
+</ul>
+<table>
+  <colgroup>
+    <col style='width:23.45%'>
+    <col style='width:40.72%'>
+    <col style='width:35.83%'>
+  </colgroup>
+  <thead>
+    <tr><th>Rol</th><th>Puede resetear la contraseña de</th><th>Además</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Password Administrator</strong></td><td>Usuarios sin rol, Directory Readers, Guest Inviter, Password Admin</td><td>Nada más: es el <strong>mínimo</strong> para "reset passwords of users"</td></tr>
+    <tr><td><strong>Helpdesk Administrator</strong></td><td>Lo anterior + Helpdesk Admin, Message Center Reader, Reports Reader</td><td>Invalida tokens de refresco, tickets de soporte, ve claves BitLocker</td></tr>
+    <tr><td><strong>Authentication Administrator</strong></td><td>Usuarios sin rol, lectores, Password Admin, Auth Admin</td><td>Gestiona <strong>métodos MFA</strong> de no-admins (re-registro, borrar métodos)</td></tr>
+    <tr><td><strong>User Administrator</strong></td><td>No-admins + Groups Admin, Helpdesk Admin, Password Admin, User Admin, lectores</td><td><strong>Crea y gestiona usuarios y grupos</strong>, asigna <strong>licencias</strong>, restaura borrados</td></tr>
+    <tr><td><strong>Privileged Authentication Administrator</strong></td><td><strong>Cualquiera</strong>, incluidos Global Admins y miembros de grupos role-assignable</td><td>Métodos MFA de cualquier usuario</td></tr>
+    <tr><td><strong>Global Administrator</strong></td><td>Cualquiera</td><td>Todo; también puede elevarse sobre Azure</td></tr>
+  </tbody>
+</table>
+<p>Otros roles que caen: <strong>Guest Inviter</strong> (solo invitar), <strong>License Administrator</strong> (solo licencias y usage location), <strong>Groups Administrator</strong> (crear y gestionar grupos y su configuración), <strong>Privileged Role Administrator</strong> (asigna roles de Entra, crea grupos role-assignable y administrative units), <strong>Global Reader</strong> (todo en lectura), <strong>Cloud Device Administrator</strong> (dispositivos).</p>
+<h2>3. Grupos</h2>
+<table>
+  <colgroup>
+    <col style='width:16.83%'>
+    <col style='width:53.24%'>
+    <col style='width:29.93%'>
+  </colgroup>
+  <thead>
+    <tr><th></th><th>Security</th><th>Microsoft 365</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Miembros</td><td>Usuarios, <strong>grupos</strong>, <strong>dispositivos</strong>, service principals</td><td><strong>Solo usuarios</strong> (ni grupos ni dispositivos)</td></tr>
+    <tr><td>Para qué</td><td>Acceso a recursos, Azure RBAC, licencias, CA, SSPR</td><td>Colaboración: buzón, SharePoint, Teams, Planner</td></tr>
+    <tr><td>Dinámico</td><td>Usuarios <strong>o</strong> dispositivos (nunca mezclados)</td><td>Solo usuarios</td></tr>
+    <tr><td>Role-assignable</td><td>Sí (membership <strong>assigned</strong>)</td><td>Sí (membership <strong>assigned</strong>)</td></tr>
+    <tr><td>Expiración / naming policy</td><td>No</td><td>Sí (P1)</td></tr>
+    <tr><td>Restaurar tras borrar</td><td>Grupos cloud: 30 días (preview); los de Exchange (distribución, mail-enabled security) <strong>no</strong></td><td><strong>30 días</strong> (Deleted groups)</td></tr>
+    <tr><td>Azure RBAC</td><td>Sí (anidación transitiva)</td><td>Sí</td></tr>
+  </tbody>
+</table>
+<table>
+  <colgroup>
+    <col style='width:12.23%'>
+    <col style='width:31.8%'>
+    <col style='width:55.97%'>
+  </colgroup>
+  <thead>
+    <tr><th>Membership type</th><th>Licencia</th><th>Reglas</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Assigned</strong></td><td>Ninguna</td><td>Manual u owners. Único tipo válido para grupos <strong>role-assignable</strong></td></tr>
+    <tr><td><strong>Dynamic user</strong></td><td><strong>P1 por cada usuario único</strong> miembro de algún grupo dinámico</td><td>Regla sobre <code>user.*</code>; no se añaden miembros a mano; rule builder hasta 5 expresiones; texto hasta 3 072 caracteres</td></tr>
+    <tr><td><strong>Dynamic device</strong></td><td>Ninguna (los dispositivos no consumen P1)</td><td>Regla sobre <code>device.*</code>, solo en security groups y solo por texto</td></tr>
+  </tbody>
+</table>
+<pre>user.department -eq "Ventas"
+(user.department -eq "Ventas") -and (user.country -eq "ES")
+user.userType -eq "Guest"                                    → todos los invitados
+(user.objectId -ne null) -and (user.userType -eq "Member")   → todos los miembros
+user.department -in ["Ventas","Marketing"]
+user.displayName -match "^Da.*"
+(user.proxyAddresses -any (_ -startsWith "SMTP:ventas"))
+(device.deviceOSType -eq "Windows") -and (device.deviceOSVersion -startsWith "10.0.1")
+device.deviceOwnership -eq "Company"
+device.deviceTrustType -eq "ServerAD"                        → hybrid joined
+Direct Reports for "&lt;objectId del manager&gt;"                  → no combinable con otras reglas</pre>
+<p>Operadores: <code>-eq -ne -startsWith -notStartsWith -endsWith -notEndsWith -contains -notContains -match -notMatch -in -notIn</code>, lógicos <code>-and -or -not</code>, colecciones <code>-any -all</code>. Máximo <strong>15 000 grupos dinámicos + AUs dinámicas combinados</strong> por tenant. Cambiar assigned ↔ dynamic es posible y recalcula la pertenencia.</p>
+<ul>
+  <li><strong>Role-assignable</strong> ("Microsoft Entra roles can be assigned to the group" = Yes): solo <strong>al crear</strong> el grupo, es inmutable, exige <strong>P1</strong>, membership <strong>assigned</strong>, máximo <strong>500</strong> por tenant, sin anidación, lo crea un <strong>Privileged Role Administrator</strong> y sus miembros solo los cambian PRA / GA u owners. Para un rol <strong>temporal</strong> sobre el grupo → PIM (P2).</li>
+  <li><strong>Anidación:</strong> Azure RBAC y Conditional Access evalúan grupos anidados; <strong>group-based licensing no</strong> (solo primer nivel); los roles de Entra <strong>no</strong>; los grupos dinámicos <strong>nunca contienen objetos de grupo</strong> (la regla en preview <code>user.memberOf</code> extrae miembros directos de hasta 50 grupos, máx. 500 grupos así/tenant, no combinable con otras reglas); los grupos M365 no se anidan.</li>
+  <li><strong>Configuración de grupos</strong> (Groups → General): "Users can create security groups / Microsoft 365 groups in Azure portals", "Owners can manage group membership requests in My Groups" (self-service, P1), <strong>expiración</strong> de grupos M365 (180 / 365 / personalizado ≥ 30 días; los owners renuevan por email; se renueva solo con actividad en Teams, SharePoint u Outlook) y <strong>naming policy</strong> (prefijo / sufijo + palabras bloqueadas).</li>
+</ul>
+<h2>4. Licencias</h2>
+<table>
+  <colgroup>
+    <col style='width:10.36%'>
+    <col style='width:27.91%'>
+    <col style='width:61.73%'>
+  </colgroup>
+  <thead>
+    <tr><th></th><th>Asignación directa</th><th>Basada en grupo</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Requisito</td><td>Cualquier edición</td><td><strong>P1/P2</strong> o un plan Office 365 / Microsoft 365 E3 o superior</td></tr>
+    <tr><td>Usage location</td><td><strong>Obligatorio</strong> (error si falta)</td><td>Si el usuario no lo tiene, hereda el del <strong>tenant</strong></td></tr>
+    <tr><td>Anidación</td><td>—</td><td><strong>No</strong>: solo reciben licencia los miembros de primer nivel</td></tr>
+    <tr><td>Quitarla</td><td>Desde el usuario</td><td>Desde el <strong>grupo</strong> o sacando al usuario; una licencia <strong>heredada no se puede quitar en el usuario</strong></td></tr>
+    <tr><td>Al salir del grupo</td><td>Se mantiene</td><td>Se quita, salvo que el usuario también la tenga <strong>directa</strong> (entonces solo se pierde la herencia)</td></tr>
+    <tr><td>Errores</td><td>Not enough licenses, Usage location not allowed</td><td>Lo mismo + <strong>Conflicting service plans</strong>, <strong>Other products depend on this license</strong>, <strong>Proxy address conflict</strong> → corregir y <strong>Reprocess</strong></td></tr>
+    <tr><td>Quién</td><td>License Administrator, User Administrator, Global Admin</td><td>Los mismos (<strong>Groups Administrator NO puede asignar licencias</strong>)</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Se pueden <strong>desactivar service plans</strong> (ej. Yammer) en la asignación del grupo: "Turn apps and services on or off".</li>
+  <li>Mover un usuario entre grupos licenciados <strong>sin corte</strong>: añadir al destino → confirmar la licencia → quitar del origen.</li>
+  <li>PowerShell: <code>Update-MgUser -UserId u -UsageLocation ES</code> → <code>Set-MgUserLicense -UserId u -AddLicenses @(@{SkuId="..."}) -RemoveLicenses @()</code>; para grupos <code>Set-MgGroupLicense -GroupId g -BodyParameter @{addLicenses=@(@{skuId="..."}); removeLicenses=@()}</code>; SKUs disponibles con <code>Get-MgSubscribedSku</code>.</li>
+</ul>
+<h2>5. Usuarios externos (B2B)</h2>
+<table>
+  <colgroup>
+    <col style='width:26.33%'>
+    <col style='width:47.91%'>
+    <col style='width:25.76%'>
+  </colgroup>
+  <thead>
+    <tr><th>Ajuste (External Identities → External collaboration settings)</th><th>Opciones</th><th>Señal</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Guest user access</strong></td><td>Same as members · <strong>Limited</strong> (default: no enumera usuarios ni grupos) · <strong>Restricted</strong> (solo su propio perfil)</td><td>"guests must not see other users" → Restricted</td></tr>
+    <tr><td><strong>Guest invite settings</strong></td><td>Anyone incl. guests (default) · Members + admin roles · <strong>Only specific admin roles</strong> (User Administrator, <strong>Guest Inviter</strong>) · No one</td><td>"only the help desk can invite" → Only admin roles + Guest Inviter</td></tr>
+    <tr><td><strong>Collaboration restrictions</strong></td><td>Any domain · <strong>Deny</strong> list · <strong>Allow</strong> list</td><td>"only invite users from fabrikam.com" → Allow list</td></tr>
+    <tr><td><strong>External user leave settings</strong></td><td>Yes / No (exige datos de privacidad del tenant)</td><td>"guests can remove themselves"</td></tr>
+    <tr><td><strong>Self-service sign-up via user flows</strong></td><td>Yes / No</td><td>"users sign up to our app and get a guest account"</td></tr>
+    <tr><td><strong>Cross-tenant access settings</strong></td><td>Inbound / outbound por tenant, usuarios, grupos y apps; <strong>trust</strong> MFA, compliant y hybrid joined del tenant partner</td><td>"guests prompted twice for MFA" → trust MFA del partner</td></tr>
+    <tr><td><strong>Identity providers</strong></td><td>Entra ID, cuenta Microsoft, Google, Facebook (solo self-service), <strong>SAML/WS-Fed</strong> (dominios sin Entra), <strong>email one-time passcode</strong> (fallback)</td><td>"partner has no Microsoft account" → OTP por email</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Flujo: invitar → estado <strong>Pending acceptance</strong> → el invitado <strong>redime</strong> con su proveedor → <strong>Accepted</strong>. Si no redime: "Resend invitation"; si cambia de identidad: "Reset redemption status".</li>
+  <li>El guest es un objeto normal: entra en grupos (también dinámicos con <code>user.userType -eq "Guest"</code>), recibe Azure RBAC y roles de Entra, y Conditional Access lo apunta con "All guest and external users". Convertir guest → member: cambiar <strong>User type</strong> (no hace falta reinvitar).</li>
+  <li>Facturación de External ID por <strong>MAU</strong>: los primeros <strong>50 000</strong> usuarios activos al mes son gratis.</li>
+  <li><strong>B2B direct connect</strong> (canales compartidos de Teams) no crea objeto guest. <strong>External ID para clientes (antes B2C)</strong> es para apps de consumidores, no para colaboración entre empresas. <strong>Lighthouse</strong> gestiona recursos de otros tenants sin cuentas guest.</li>
+</ul>
+<h2>6. SSPR y protección de contraseñas</h2>
+<table>
+  <colgroup>
+    <col style='width:13.24%'>
+    <col style='width:37.7%'>
+    <col style='width:49.06%'>
+  </colgroup>
+  <thead>
+    <tr><th>Hoja</th><th>Ajuste</th><th>Detalle de examen</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Properties</strong></td><td>None · <strong>Selected</strong> · All</td><td>Selected admite <strong>un solo grupo</strong> en el portal; los grupos <strong>anidados</strong> cuentan. Uso típico: piloto</td></tr>
+    <tr><td><strong>Authentication methods</strong></td><td>Número de métodos: <strong>1 o 2</strong> · App (notificación / código), email, móvil (SMS / llamada), teléfono de oficina (<strong>solo llamada de voz, sin SMS</strong>), <strong>preguntas de seguridad</strong> (solo SSPR; 3-5 para registrar, 3-5 para responder)</td><td>La app cuenta como <strong>un</strong> método aunque actives notificación y código. Preguntas <strong>no disponibles para admins</strong>. Las hojas legacy de Per-user MFA y métodos SSPR se retiraron el <strong>30 sept. 2025</strong> → los métodos permitidos para MFA y SSPR se configuran de forma centralizada en <strong>Authentication methods policy</strong></td></tr>
+    <tr><td><strong>Registration</strong></td><td>Require users to register when signing in (Yes / No) · Days before re-confirm: <strong>0-730</strong>, default <strong>180</strong> (0 = nunca)</td><td>"users must provide contact info at next sign-in" → Yes</td></tr>
+    <tr><td><strong>Notifications</strong></td><td>Notify users on password resets (default <strong>Yes</strong>) · Notify <strong>all admins</strong> when other admins reset (default <strong>No</strong>)</td><td>"all admins alerted when an admin resets" → segundo toggle</td></tr>
+    <tr><td><strong>Customization</strong></td><td>Helpdesk link personalizado (email o URL)</td><td>"Contact your administrator"</td></tr>
+    <tr><td><strong>On-premises integration</strong></td><td><strong>Write back passwords</strong> to on-prem · Allow users to <strong>unlock without resetting</strong></td><td>Requiere Entra Connect (o Cloud Sync) con password writeback habilitado y permisos en AD DS</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>Administradores:</strong> siempre habilitados para SSPR, con política <strong>two-gate</strong> (2 métodos) y sin preguntas de seguridad, aunque Properties esté en None o Selected.</li>
+  <li><strong>Licencias y exigencia de MFA:</strong> <strong>Entra ID Free independiente cubre SOLO cambio de contraseña</strong>; el <strong>reset</strong> cloud requiere <strong>P1/P2</strong> (o M365 Business Standard+); <strong>writeback</strong> requiere <strong>P1/P2</strong> (o M365 Business Premium) — sin writeback, un usuario sincronizado no puede resetear desde la nube. La exigencia de MFA usa <strong>Security Defaults</strong> (Free, todo el tenant, mutuamente excluyente con CA) o <strong>Conditional Access</strong> (P1/P2), mientras que los métodos permitidos viven en <strong>Authentication methods policy</strong> (hojas legacy de Per-user MFA y SSPR retiradas el 30 sept. 2025).</li>
+  <li><strong>Combined registration</strong> (<code>aka.ms/mysecurityinfo</code>): MFA y SSPR se registran juntos. <strong>Smart Lockout</strong> (Free): bloquea tras <strong>10</strong> intentos fallidos durante <strong>60 s</strong> por defecto. <strong>Password Protection</strong>: lista global prohibida en Free; lista personalizada y agente para AD DS con <strong>P1</strong>.</li>
+</ul>
+<h2>7. Identidad híbrida, dispositivos y unidades administrativas</h2>
+<table>
+  <colgroup>
+    <col style='width:46.76%'>
+    <col style='width:23.88%'>
+    <col style='width:29.35%'>
+  </colgroup>
+  <thead>
+    <tr><th></th><th>Entra Connect Sync</th><th>Entra Cloud Sync</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Dónde se configura</td><td>Servidor on-prem (un solo servidor activo + staging)</td><td><strong>En la nube</strong>; agentes ligeros, <strong>varios activos</strong> (HA automática)</td></tr>
+    <tr><td>Bosques</td><td>Conectados</td><td>Conectados y <strong>desconectados</strong> (fusiones)</td></tr>
+    <tr><td>PHS · password writeback · device sync (hybrid join) · Exchange hybrid</td><td>✓</td><td>✓</td></tr>
+    <tr><td><strong>PTA</strong> y configuración de <strong>ADFS</strong></td><td>✓</td><td>✗ (se configuran aparte)</td></tr>
+    <tr><td><strong>Device writeback</strong>, reglas de sincronización avanzadas, filtrado por atributo completo, referencias entre bosques</td><td>✓</td><td>✗ (filtrado solo por OU / básico)</td></tr>
+    <tr><td>Group writeback v1</td><td>✓</td><td>✓</td></tr>
+    <tr><td>Provisioning de grupos <strong>hacia</strong> AD DS, on-demand provisioning</td><td>✗</td><td>✓</td></tr>
+    <tr><td>Límites</td><td>Sin límite; grupos hasta 250 000 miembros</td><td><strong>150 000 objetos por dominio</strong>; grupos hasta 50 000 miembros</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Los objetos sincronizados se editan <strong>en AD DS</strong>; ciclo delta cada <strong>30 min</strong> (<code>Start-ADSyncSyncCycle -PolicyType Delta</code>, <code>Initial</code> para completo); los hashes de contraseña viajan cada <strong>2 min</strong>. Sufijos UPN no enrutables (<code>.local</code>) → añadir sufijo público antes de sincronizar. <strong>Entra Connect Health</strong> (P1) alerta de fallos de sync.</li>
+</ul>
+<table>
+  <colgroup>
+    <col style='width:10.22%'>
+    <col style='width:27.34%'>
+    <col style='width:32.95%'>
+    <col style='width:29.5%'>
+  </colgroup>
+  <thead>
+    <tr><th></th><th>Entra registered</th><th>Entra joined</th><th>Hybrid joined</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Dispositivo</td><td><strong>Personal / BYOD</strong></td><td>Corporativo, <strong>solo nube</strong></td><td>Corporativo, <strong>unido a AD DS</strong></td></tr>
+    <tr><td>SO</td><td>Windows 10+, iOS, Android, macOS</td><td>Windows 10/11, Windows Server 2019+ (VMs), macOS, Linux</td><td>Windows unido a dominio</td></tr>
+    <tr><td>Inicio de sesión</td><td>Cuenta local o MSA + "Add work account"</td><td>Cuenta de <strong>Entra ID</strong></td><td>Cuenta de <strong>AD DS</strong></td></tr>
+    <tr><td>Cómo</td><td>Settings → Access work or school; inscripción MDM</td><td>OOBE, Settings, Autopilot, bulk enrollment</td><td>GPO / SCP + Entra Connect o Cloud Sync (device sync)</td></tr>
+    <tr><td>trustType</td><td>Workplace</td><td>AzureAD</td><td>ServerAD</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>Device settings:</strong> "Users may join devices" (default <strong>All</strong>; no afecta a hybrid join ni a VMs de Azure), "Users may register their devices" (All / None; MDM lo fuerza a All), "Require MFA to register or join" (default <strong>No</strong>; mejor la acción de usuario de CA), <strong>Maximum number of devices per user</strong> (default <strong>50</strong>, hasta 100 o Unlimited; no aplica a hybrid), administradores locales adicionales vía rol <strong>Microsoft Entra Joined Device Local Administrator</strong> (requiere <strong>P1/P2</strong>; Global Admins y el usuario que une el dispositivo son admins locales por defecto en Free), <strong>Enterprise State Roaming</strong> (P1).</li>
+  <li><strong>Disable</strong> revoca el PRT y bloquea el acceso; <strong>Delete</strong> es irreversible y borra las <strong>claves BitLocker</strong>. Lo hace <strong>Cloud Device Administrator</strong> (o Intune Administrator). Claves BitLocker: el owner del dispositivo o Cloud Device / Helpdesk / Intune / Security Admin / Security Reader.</li>
+  <li><strong>Administrative units (AU):</strong> contenedor de <strong>usuarios, grupos y dispositivos</strong> para delegar un rol de Entra solo sobre ellos (ej. Helpdesk Administrator de la sede de Bilbao). No se anidan; membership <strong>assigned</strong> (Free para miembros) o <strong>dinámica</strong> (<strong>P1 por cada usuario miembro único</strong>; gratis para dispositivos); <strong>P1/P2 por cada admin</strong> con rol asignado al ámbito de la AU; añadir un <strong>grupo</strong> a la AU gestiona el grupo en sí, <strong>no</strong> a sus usuarios miembros. <strong>Restricted management AU</strong> (solo al crearla, inmutable): sus miembros directos solo pueden ser modificados por admins con rol asignado explícitamente a esa AU (bloquea incluso a User/Global Admins a nivel de tenant).</li>
+</ul>
+<h2>8. Comandos que caen</h2>
+<table>
+  <colgroup>
+    <col style='width:9.35%'>
+    <col style='width:50.36%'>
+    <col style='width:40.29%'>
+  </colgroup>
+  <thead>
+    <tr><th>Tarea</th><th>PowerShell (Microsoft Graph / Az)</th><th>Azure CLI</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Crear usuario</td><td><code>New-MgUser -DisplayName -UserPrincipalName -MailNickname -AccountEnabled -PasswordProfile @{Password="..."; ForceChangePasswordNextSignIn=$true}</code> · <code>New-AzADUser</code></td><td><code>az ad user create --display-name --user-principal-name --password</code></td></tr>
+    <tr><td>Crear grupo</td><td><code>New-MgGroup -DisplayName -MailNickname -SecurityEnabled -MailEnabled:$false</code> · <code>New-AzADGroup</code></td><td><code>az ad group create --display-name --mail-nickname</code></td></tr>
+    <tr><td>Añadir miembro</td><td><code>New-MgGroupMember -GroupId -DirectoryObjectId</code> · <code>Add-AzADGroupMember</code></td><td><code>az ad group member add --group --member-id</code></td></tr>
+    <tr><td>Invitar guest</td><td><code>New-MgInvitation -InvitedUserEmailAddress -InviteRedirectUrl</code></td><td><code>az rest --method post --url https://graph.microsoft.com/v1.0/invitations --body '{...}'</code></td></tr>
+    <tr><td>Licencia</td><td><code>Update-MgUser -UserId u -UsageLocation ES</code> → <code>Set-MgUserLicense -UserId u -AddLicenses @(@{SkuId="..."}) -RemoveLicenses @()</code> · <code>Set-MgGroupLicense -GroupId g -BodyParameter @{addLicenses=@(@{skuId="..."}); removeLicenses=@()}</code> · <code>Get-MgSubscribedSku</code></td><td>Sin comando nativo (vía <code>az rest</code>)</td></tr>
+    <tr><td>Alta masiva</td><td><code>Import-Csv .\users.csv</code> encadenado a <code>ForEach-Object { New-MgUser ... }</code></td><td>Portal → Bulk operations (CSV)</td></tr>
+    <tr><td>Restaurar borrado</td><td><code>Restore-MgDirectoryDeletedItem -DirectoryObjectId</code></td><td>Portal → Deleted users / Deleted groups</td></tr>
+    <tr><td>Sincronizar ya</td><td><code>Start-ADSyncSyncCycle -PolicyType Delta</code> (en el servidor de Connect)</td><td>—</td></tr>
+  </tbody>
+</table>
+<p>Los módulos <strong>AzureAD</strong> y <strong>MSOnline</strong> (<code>New-AzureADUser</code>, <code>New-MsolUser</code>) están retirados: la respuesta moderna es <strong>Microsoft Graph PowerShell</strong>, aunque en preguntas antiguas aún aparecen como opción válida.</p>
+<h2>9. Árbol de decisión</h2>
+<pre>¿Qué pide el enunciado?
+├─ Usuario de otra empresa accede a nuestros recursos ................. Invitación B2B (guest)
+├─ Solo invitaciones a ciertos dominios ............................... Collaboration restrictions (allow list)
+├─ Que los guests no vean el directorio ............................... Guest user access: Restricted
+├─ Pertenencia automática por atributo ................................ Grupo dinámico (P1)
+├─ Licencia automática al entrar en un grupo .......................... Group-based licensing (+ usage location)
+├─ Rol de Entra ID a un grupo ......................................... Grupo role-assignable (al crearlo, assigned)
+├─ Helpdesk solo para una sede / departamento ......................... Administrative unit + rol en ese ámbito
+├─ Resetear contraseñas de usuarios normales (mínimo privilegio) ...... Password Administrator
+├─ Crear usuarios, grupos y asignar licencias ......................... User Administrator
+├─ SSPR para un piloto ................................................ Properties: Selected + un grupo
+├─ SSPR que también cambie la contraseña en AD DS ..................... Password writeback (P1 + Connect / Cloud Sync)
+├─ Cambiar el departamento de un usuario sincronizado ................. En AD DS y esperar o forzar el delta sync
+└─ Dispositivo: personal / corporativo cloud / unido a AD DS .......... Entra registered / Entra joined / Hybrid joined</pre>
+<h2>10. Señales → respuesta</h2>
+<table>
+  <colgroup>
+    <col style='width:41.29%'>
+    <col style='width:58.71%'>
+  </colgroup>
+  <thead>
+    <tr><th>Enunciado</th><th>Respuesta</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>"minimize administrative effort", "users move between departments"</td><td>Grupo dinámico con <code>user.department</code></td></tr>
+    <tr><td>"automatically assign licenses to members of the group"</td><td>Group-based licensing</td></tr>
+    <tr><td>"license cannot be assigned", "usage location"</td><td>Rellenar <strong>Usage location</strong> (no se sincroniza desde AD DS)</td></tr>
+    <tr><td>"remove license from user" falla</td><td>Es heredada: quitar en el grupo o sacar al usuario del grupo</td></tr>
+    <tr><td>"assign the Entra role to the group" y el grupo ya existe</td><td>Imposible: crear un grupo nuevo <strong>role-assignable</strong></td></tr>
+    <tr><td>"partner needs access", "no new accounts in their tenant"</td><td>Invitación B2B</td></tr>
+    <tr><td>"only users from contoso.com can be invited"</td><td>Collaboration restrictions → Allow list</td></tr>
+    <tr><td>"guests must not enumerate users"</td><td>Limited (el default) ya lo impide; Restricted si tampoco deben ver perfiles ni pertenencias de nadie</td></tr>
+    <tr><td>"least privileged role to reset passwords"</td><td>Password Administrator (Helpdesk si hay que invalidar sesiones)</td></tr>
+    <tr><td>"least privileged role to create users and groups"</td><td>User Administrator</td></tr>
+    <tr><td>"least privileged role to invite guests"</td><td>Guest Inviter</td></tr>
+    <tr><td>"least privileged role to manage devices"</td><td>Cloud Device Administrator</td></tr>
+    <tr><td>"regional helpdesk", "only users in the Paris office"</td><td>Administrative unit (dinámica por <code>city</code>)</td></tr>
+    <tr><td>"SSPR for a pilot group"</td><td>Selected + ese grupo (solo uno)</td></tr>
+    <tr><td>"administrators must use two methods for SSPR"</td><td>Ya es así por defecto (two-gate); no hay que configurar nada</td></tr>
+    <tr><td>"users prompted to re-register every 90 days"</td><td>Registration → days before re-confirm = 90</td></tr>
+    <tr><td>"deleted a user 20 days ago"</td><td>Restaurar desde Deleted users (30 días)</td></tr>
+    <tr><td>"attribute is grayed out" en el portal</td><td>Usuario sincronizado: editar en AD DS</td></tr>
+    <tr><td>"Global Administrator cannot see the subscription"</td><td>Elevate access → User Access Administrator en raíz (cheatsheet 02)</td></tr>
+    <tr><td>"device limit reached"</td><td>Device settings → Maximum number of devices per user (default 50)</td></tr>
+    <tr><td>"BitLocker recovery key"</td><td>Entra ID → Devices → dispositivo → Show Recovery Key</td></tr>
+    <tr><td>"dynamic group for Windows devices"</td><td>Security group, dynamic device, regla <code>device.deviceOSType -eq "Windows"</code> por texto</td></tr>
+  </tbody>
+</table>
+<h2>11. Errores a evitar</h2>
+<ol>
+  <li>Asignar licencia sin <strong>Usage location</strong>, o esperar que el atributo venga de AD DS.</li>
+  <li>Crear el grupo y querer marcarlo como role-assignable después: solo <strong>al crear</strong>, y nunca dinámico.</li>
+  <li>Anidar grupos para licencias: group-based licensing <strong>no hereda</strong> a través de grupos anidados.</li>
+  <li>Pensar que un Global Administrator ve suscripciones y recursos de Azure por defecto.</li>
+  <li>Editar en el portal atributos de un usuario sincronizado (están en gris): se cambian en AD DS.</li>
+  <li>Seleccionar <strong>varios grupos</strong> en SSPR Selected: solo admite uno (los anidados sí cuentan).</li>
+  <li>Dar <strong>User Administrator</strong> cuando basta Password Administrator, o Global Admin cuando basta Guest Inviter.</li>
+  <li>Elegir External ID para clientes (B2C) o Lighthouse para colaborar con <strong>usuarios</strong> de otra empresa: eso es <strong>B2B</strong>.</li>
+  <li>Esperar que Cloud Sync configure <strong>PTA</strong> o haga <strong>device writeback</strong>: eso es Connect Sync.</li>
+  <li>Meter un grupo en una administrative unit creyendo que sus usuarios miembros quedan dentro del ámbito (solo gestiona el propio objeto de grupo).</li>
+</ol>
+</body></html>

@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html><head><meta charset='utf-8'>
+<title>Cheatsheet AZ-104 — 03 · Governance: subscriptions, management groups, Policy, locks, tags, costs and Advisor</title>
+<link rel='stylesheet' href='../../styles/cheatsheet.css'>
+</head><body>
+<h1>Cheatsheet AZ-104 — 03 · Governance: subscriptions, management groups, Policy, locks, tags, costs and Advisor</h1>
+<h2>1. Hierarchy: tenant, management groups, subscriptions and resource groups</h2>
+<table>
+  <colgroup>
+    <col style='width:11.51%'>
+    <col style='width:20.29%'>
+    <col style='width:68.2%'>
+  </colgroup>
+  <thead>
+    <tr><th>Level</th><th>What it is</th><th>Exam facts</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Tenant (Entra ID)</strong></td><td>Directory that the subscriptions trust</td><td>A subscription trusts <strong>a single</strong> tenant. Transferring a subscription to another Entra tenant keeps resources, tags and locks running, but <strong>DELETES all RBAC assignments &amp; custom roles</strong>, <strong>INVALIDATES all Managed Identities</strong> (must recreate), and <strong>breaks Key Vault <code>tenantId</code> / access policies</strong> (disable CMK / Disk Encryption first; update vault <code>tenantId</code> after)</td></tr>
+    <tr><td><strong>Tenant Root Group</strong></td><td>Root management group; ID = tenant ID; cannot be moved or deleted</td><td>Nobody has access by default: a Global Admin <strong>elevates</strong>. Anything assigned here (RBAC or Policy) affects <strong>everything</strong></td></tr>
+    <tr><td><strong>Management groups</strong></td><td>Containers of subscriptions and other MGs to apply RBAC and Policy by inheritance</td><td><strong>10,000</strong> per tenant, <strong>6 levels</strong> (not counting root or subscriptions), <strong>a single parent</strong>. New subscriptions land in the root (or in the configured "default management group"). "Require authorization" prevents anyone from creating MGs</td></tr>
+    <tr><td><strong>Subscription</strong></td><td>Unit of billing, quotas and trust boundary</td><td><strong>980</strong> resource groups. Types: Free, Pay-As-You-Go, EA, MCA, CSP, <strong>Dev/Test</strong> (reduced rates, no Windows / SQL license charges, non-production only). Cancel → resources disabled, reactivable for <strong>90 days</strong>. You must <strong>register resource providers</strong> (<code>Microsoft.Compute</code>...) before using a new type</td></tr>
+    <tr><td><strong>Resource group</strong></td><td>Logical container; its region only stores metadata; resources from several regions</td><td>A resource lives in <strong>one</strong> RG; deleting the RG deletes everything; <strong>800</strong> resources per type. Moving resources: same tenant, source and destination RGs <strong>locked for up to 4 h</strong>, the resource's RBAC assignments <strong>are lost</strong>, validate first, a <code>ReadOnly</code> lock on the source or destination RG blocks the move (<code>CanNotDelete</code> generally does not, though removing locks temporarily is recommended). Changing subscription: VM + disks + NIC + VNet <strong>together</strong></td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>Moving a subscription between MGs:</strong> write on the source and destination MG + <code>roleAssignments/write</code> and <code>delete</code> on the subscription (that is, subscription <strong>Owner</strong>; if you inherit it from the source MG, you lose it when moving). If the source or destination is the root, no permissions on it are needed.</li>
+  <li><strong>Billing:</strong> EA = Enrollment → Departments → Accounts → Subscriptions (roles: Enterprise Administrator, Department Administrator, Account Owner). MCA = Billing account → Billing profiles → Invoice sections → Subscriptions. These roles are <strong>not</strong> RBAC: a Billing account owner is not Owner of the resources.</li>
+  <li><strong>Subscription policies</strong> (portal → Subscriptions → Manage Policies; only a Global Administrator with elevate access; since May 2026 both default to "Allow no users"): prevent subscriptions from <strong>leaving</strong> the tenant or <strong>entering</strong> from another; list of exempted users.</li>
+  <li><strong>Quotas</strong> per region and VM family (vCPU): "QuotaExceeded" → Usage + quotas → <strong>Request increase</strong> (do not switch subscriptions).</li>
+</ul>
+<h2>2. Azure Policy</h2>
+<table>
+  <colgroup>
+    <col style='width:11.8%'>
+    <col style='width:52.66%'>
+    <col style='width:35.54%'>
+  </colgroup>
+  <thead>
+    <tr><th>Piece</th><th>What it is</th><th>Detail</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Definition</strong></td><td>JSON with <code>if</code> (condition) and <code>then</code> (effect); parameters; mode <strong>All</strong> or <strong>Indexed</strong> (only resources with tags/location)</td><td>Built-in or custom; created in an MG or subscription (definition scope)</td></tr>
+    <tr><td><strong>Initiative</strong> (policy set)</td><td>Group of definitions assigned as a single one</td><td>E.g.: Microsoft Cloud Security Benchmark, ISO 27001, "Enable Azure Monitor for VMs"</td></tr>
+    <tr><td><strong>Assignment</strong></td><td>Definition or initiative + <strong>scope</strong> (MG, subscription, RG) + <strong>exclusions</strong> + parameter values + enforcement (Enabled / <strong>DoNotEnforce</strong> for testing)</td><td>If the effect is Modify or DeployIfNotExists it needs a <strong>managed identity</strong> with permissions (Contributor) at the scope</td></tr>
+    <tr><td><strong>Exemption</strong></td><td>Excludes a resource or scope from an assignment with reason <strong>Waiver</strong> or <strong>Mitigated</strong> and an expiration date</td><td>Different from exclusion: the exemption is done after assigning and is audited</td></tr>
+    <tr><td><strong>Remediation task</strong></td><td>Applies DeployIfNotExists / Modify to <strong>already existing</strong> resources</td><td>Policy <strong>does not fix</strong> existing resources on its own: it only flags them non-compliant</td></tr>
+    <tr><td><strong>Compliance</strong></td><td>Evaluation: when a resource is <strong>created or updated</strong>, on <strong>assignment</strong> (≈ 30 min), every <strong>24 h</strong>, or on demand (<code>Start-AzPolicyComplianceScan</code>, <code>az policy state trigger-scan</code>)</td><td>States: Compliant, Non-compliant, Exempt, Conflicting, Not started</td></tr>
+  </tbody>
+</table>
+<table>
+  <colgroup>
+    <col style='width:13.67%'>
+    <col style='width:36.55%'>
+    <col style='width:49.78%'>
+  </colgroup>
+  <thead>
+    <tr><th>Effect</th><th>What it does</th><th>Built-in example</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Deny</strong></td><td>Blocks create or update; error <code>RequestDisallowedByPolicy</code></td><td>Allowed locations · Allowed resource types · Not allowed resource types · Allowed virtual machine size SKUs · Require a tag and its value</td></tr>
+    <tr><td><strong>Audit</strong></td><td>Allows, but flags non-compliant</td><td>Audit VMs that do not use managed disks</td></tr>
+    <tr><td><strong>AuditIfNotExists</strong></td><td>Audits if a <strong>related</strong> resource is missing (extension, diagnostic setting)</td><td>Audit VMs without the antimalware extension</td></tr>
+    <tr><td><strong>DeployIfNotExists</strong></td><td>Deploys the missing related resource (MI + remediation)</td><td>Deploy diagnostic settings to Log Analytics · Deploy Azure Monitor Agent</td></tr>
+    <tr><td><strong>Modify</strong></td><td>Adds, replaces or removes <strong>tags</strong> or properties on create/update and in remediation</td><td><strong>Inherit a tag from the resource group</strong> · Add a tag to resources</td></tr>
+    <tr><td><strong>Append</strong></td><td>Adds fields to the request (e.g. a network rule)</td><td>Append IP rules to storage accounts</td></tr>
+    <tr><td><strong>DenyAction</strong></td><td>Blocks an action, today <strong>DELETE</strong> (complement to locks)</td><td>Do not allow deletion of resource types</td></tr>
+    <tr><td><strong>Manual</strong></td><td>Compliance attested by hand</td><td>Regulatory compliance controls</td></tr>
+    <tr><td><strong>Disabled</strong></td><td>To switch off a definition without removing the assignment</td><td>—</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>Policy ≠ RBAC:</strong> Policy decides <strong>what can be done with resources</strong> (properties, locations, SKUs) and applies <strong>even to an Owner</strong>; RBAC decides <strong>who</strong> can do what. "Users must not create VMs larger than D4" is not solved with RBAC.</li>
+  <li><strong>Evaluation order:</strong> pre-Resource Provider phase: <code>disabled → append &amp; modify</code> (alter the request <strong>before</strong> deny!) <code>→ deny → audit → manual → auditIfNotExists → denyAction</code> (blocks <code>DELETE</code> with 403); post-creation phase (~10 min after RP success): <code>auditIfNotExists</code> &amp; <code>deployIfNotExists</code> evaluate <code>existenceCondition</code>. Several assignments accumulate: the <strong>most restrictive</strong> wins.</li>
+  <li><strong>Allowed locations</strong> uses mode Indexed and usually excludes global resources; <strong>assigning at an MG</strong> applies to all subscriptions under it. Policy for <strong>tags</strong> = Modify (add / inherit) or Deny (require). Role: <strong>Resource Policy Contributor</strong>.</li>
+</ul>
+<h2>3. Resource locks</h2>
+<table>
+  <colgroup>
+    <col style='width:18.27%'>
+    <col style='width:12.81%'>
+    <col style='width:68.92%'>
+  </colgroup>
+  <thead>
+    <tr><th>Lock</th><th>Portal</th><th>Effect</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>CanNotDelete</strong></td><td>Delete</td><td>Read and modify yes; <strong>delete no</strong></td></tr>
+    <tr><td><strong>ReadOnly</strong></td><td>Read-only</td><td>Read-only for <strong>all roles</strong>, including Owner (equivalent to Reader)</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Inherited (subscription → RG → resource); the <strong>most restrictive</strong> wins. Cannot be placed on management groups. They affect the <strong>control plane</strong>: a lock on the storage account does <strong>not</strong> prevent deleting blobs.</li>
+  <li>Who manages them: <strong>Owner</strong> and <strong>User Access Administrator</strong> (<code>Microsoft.Authorization/locks/*</code>). <strong>Contributor cannot</strong>.</li>
+  <li>Surprise effects: <strong>ReadOnly on an RG or VM</strong> blocks <strong>starting, stopping/deallocating, restarting, or resizing VMs</strong> (<code>POST</code>/<code>PUT</code>) <strong>AND blocks moving resources in or out</strong> (whereas <strong>CanNotDelete</strong> allows modifications and generally does not block a move, though Microsoft recommends removing locks temporarily before moving) · ReadOnly on a storage account → cannot <strong>list keys</strong> or create containers from the portal · ReadOnly on an RG with an App Service plan → cannot <strong>scale</strong> · ReadOnly on the subscription → Advisor stops working · CanNotDelete on the Azure Backup RG (<code>AzureBackupRG_*</code>) → <strong>backups fail</strong> (it cannot clean up recovery points) · CanNotDelete prevents deleting RBAC assignments · a locked resource makes the deletion of its <strong>entire</strong> RG fail.</li>
+  <li>Commands: <code>New-AzResourceLock -LockLevel CanNotDelete -LockName NoDelete -ResourceGroupName RG1</code> (or <code>-ResourceName vm1 -ResourceType Microsoft.Compute/virtualMachines</code>), <code>Get-AzResourceLock</code>, <code>Remove-AzResourceLock -LockId &lt;id&gt;</code> · <code>az lock create --name ReadOnlyLock --lock-type ReadOnly --resource-group RG1 [--resource-name app1 --resource-type Microsoft.Web/sites]</code>, <code>az lock list</code>, <code>az lock delete --name ReadOnlyLock --resource-group RG1</code>.</li>
+</ul>
+<h2>4. Tags</h2>
+<table>
+  <colgroup>
+    <col style='width:8.49%'>
+    <col style='width:91.51%'>
+  </colgroup>
+  <thead>
+    <tr><th>Rule</th><th>Value</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Maximum</td><td><strong>50</strong> pairs per resource, RG or subscription; name <strong>512</strong> characters (<strong>128</strong> on storage accounts), value <strong>256</strong></td></tr>
+    <tr><td>Case</td><td>Name <strong>insensitive</strong>, value <strong>sensitive</strong>. Not allowed in the name: <code>&lt; &gt; % &amp; \ ? /</code></td></tr>
+    <tr><td>Where</td><td>Resources, RGs and subscriptions; <strong>not</strong> on management groups or classic resources. Some types only allow 15 (Automation, CDN, DNS zones, saved searches)</td></tr>
+    <tr><td>Inheritance</td><td><strong>Not inherited</strong> from the RG or the subscription → Policy "Inherit a tag from the resource group" (Modify) or "Require a tag" (Deny)</td></tr>
+    <tr><td>Permissions</td><td><strong>Tag Contributor</strong> (<code>Microsoft.Resources/tags/write</code>, even without access to the resource; via CLI/PowerShell/API, in portal only on subscriptions) or Contributor on the resource. Not Reader. <strong>Blocked by a <code>ReadOnly</code> lock!</strong></td></tr>
+    <tr><td>Billing</td><td>Tags column in the usage file; Cost analysis <strong>group by tag</strong>; they only count from the moment they exist (<strong>not retroactive</strong>) and in services that support them</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>PowerShell: <code>Update-AzTag -ResourceId &lt;id&gt; -Tag @{Owner="Ana"} -Operation Merge</code> (Merge adds, Replace replaces, Delete removes) · <code>New-AzTag -ResourceId &lt;id&gt; -Tag @{Env="Prod"}</code> (replaces everything) · <code>Set-AzResourceGroup -Name RG1 -Tag @{Env="Prod"}</code> (replaces) · <code>(Get-AzResource -Name vm1).Tags</code>.</li>
+  <li>CLI: <code>az tag update --resource-id &lt;id&gt; --operation Merge --tags Owner=Ana</code> · <code>az tag create --resource-id &lt;id&gt; --tags Env=Prod</code> · <code>az group update -n RG1 --set tags.Env=Prod</code> · <code>az resource tag --tags Env=Prod --ids &lt;id&gt;</code> (replaces unless <code>--is-incremental</code>) · <code>az resource list --tag Env=Prod</code>.</li>
+</ul>
+<h2>5. Costs: Cost Management + Billing and Advisor</h2>
+<table>
+  <colgroup>
+    <col style='width:10.79%'>
+    <col style='width:36.55%'>
+    <col style='width:52.66%'>
+  </colgroup>
+  <thead>
+    <tr><th>Tool</th><th>What it does</th><th>Exam details</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Cost analysis</strong></td><td>Explore actual or amortized costs; <strong>group by</strong> resource, RG, service, location, <strong>tag</strong>; filters; saved views; forecast</td><td>Needs Reader or <strong>Cost Management Reader</strong> at the scope. Data lags <strong>8-24 h</strong>; a new subscription takes up to 48 h</td></tr>
+    <tr><td><strong>Budgets</strong></td><td>Amount per period (monthly, quarterly, annual; "billing month" on PAYG) with alerts</td><td>Up to <strong>5 thresholds</strong> (% of the budget) and 5 emails; alerts on <strong>actual</strong> or <strong>forecasted</strong> cost; <strong>action group</strong> only at subscription or RG; evaluated every <strong>24 h</strong>; <strong>does not stop</strong> spending or resources; <code>Owner</code> creates/manages all, <code>Contributor</code> / <code>Cost Management Contributor</code> manage their own budgets and can edit the amount of others', <code>Reader</code> only views</td></tr>
+    <tr><td><strong>Cost alerts</strong></td><td>Budget, <strong>credit</strong> (EA / MCA), department quota (EA) and <strong>anomaly</strong> alerts</td><td>Shown in Cost Management → Cost alerts</td></tr>
+    <tr><td><strong>Exports</strong></td><td>Scheduled dump (daily, weekly, monthly) in <strong>CSV or Parquet</strong> format to a storage account</td><td>"analyze in Power BI", "retain cost data"</td></tr>
+    <tr><td><strong>Pricing calculator</strong> / <strong>TCO calculator</strong></td><td>Estimate the cost of an architecture / compare it with on-prem</td><td>"estimate before deploying" / "compare with datacenter"</td></tr>
+    <tr><td><strong>Savings</strong></td><td><strong>Reservations</strong> (1 or 3 years, up to ~72 %) · <strong>Savings plan</strong> (hourly compute spend, flexible) · <strong>Spot</strong> (up to ~90 %, evictable) · <strong>Azure Hybrid Benefit</strong> (Windows / SQL licenses with Software Assurance) · Dev/Test pricing · auto-shutdown · right-size</td><td>"predictable 3 years" → reservation; "existing licenses" → Hybrid Benefit; "interruptible" → Spot</td></tr>
+    <tr><td><strong>Advisor</strong></td><td>Recommendations in 5 categories: <strong>Cost, Security, Reliability, Operational Excellence, Performance</strong> + Advisor score</td><td>Cost: <strong>shut down or resize underutilized VMs</strong> (looks at <strong>7 days</strong>, configurable 7-90; shut down if P95 CPU &lt; 3 % and outbound network &lt; 2 %), unattached disks, unassociated public IPs, idle gateways, recommended reservations. Can be <strong>Postponed / Dismissed</strong>; <strong>alerts</strong> for new recommendations with an action group; weekly digest. Reader to view, Contributor to postpone. <strong>Does not act on its own</strong></td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>"Stop spending when the budget is reached" <strong>does not exist</strong>: a budget only notifies; to act, action group → Automation runbook / Logic App that shuts down VMs.</li>
+  <li>"Group costs by department" → <strong>tags</strong> + Cost analysis; if the tags did not exist before, earlier costs do <strong>not</strong> show up grouped.</li>
+  <li>"Prevent users from creating expensive VMs" → Policy (Allowed virtual machine size SKUs), not a budget or RBAC.</li>
+</ul>
+<h2>6. Commands that show up</h2>
+<table>
+  <colgroup>
+    <col style='width:10.65%'>
+    <col style='width:48.35%'>
+    <col style='width:41.01%'>
+  </colgroup>
+  <thead>
+    <tr><th>Task</th><th>PowerShell (Az)</th><th>Azure CLI</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Management groups</td><td><code>New-AzManagementGroup -GroupName mg-prod -DisplayName "Prod" -ParentId &lt;id&gt;</code> · <code>New-AzManagementGroupSubscription -GroupName mg-prod -SubscriptionId &lt;id&gt;</code></td><td><code>az account management-group create --name mg-prod --display-name Prod --parent &lt;id&gt;</code> · <code>az account management-group subscription add --name mg-prod --subscription &lt;id&gt;</code></td></tr>
+    <tr><td>Subscriptions and providers</td><td><code>Get-AzSubscription</code> · <code>Set-AzContext -Subscription "Prod"</code> · <code>Register-AzResourceProvider -ProviderNamespace Microsoft.Compute</code></td><td><code>az account list -o table</code> · <code>az account set -s "Prod"</code> · <code>az provider register --namespace Microsoft.Compute</code> · <code>az provider list --query "[? registrationState=='Registered']"</code></td></tr>
+    <tr><td>Resource groups</td><td><code>New-AzResourceGroup -Name RG1 -Location westeurope</code> · <code>Remove-AzResourceGroup -Name RG1 -Force</code> · <code>Get-AzResourceGroup -Tag @{Env="Prod"}</code></td><td><code>az group create -n RG1 -l westeurope</code> · <code>az group delete -n RG1 --yes --no-wait</code> · <code>az group list --tag Env=Prod</code></td></tr>
+    <tr><td>Move resources</td><td><code>Move-AzResource -DestinationResourceGroupName RG2 -ResourceId &lt;id&gt; [-DestinationSubscriptionId &lt;id&gt;]</code> · validate: <code>Invoke-AzResourceAction -Action validateMoveResources</code></td><td><code>az resource move --destination-group RG2 --ids &lt;id&gt; [--destination-subscription-id &lt;id&gt;]</code> · <code>az resource invoke-action --action validateMoveResources</code></td></tr>
+    <tr><td>Policy</td><td><code>New-AzPolicyAssignment -Name loc -Scope &lt;id&gt; -PolicyDefinition (Get-AzPolicyDefinition -BuiltIn ...) -PolicyParameterObject @{listOfAllowedLocations=@("westeurope")}</code> · <code>Get-AzPolicyState -Filter "ComplianceState eq 'NonCompliant'"</code> · <code>Start-AzPolicyRemediation</code></td><td><code>az policy assignment create --name loc --scope &lt;id&gt; --policy &lt;def&gt; --params '{"listOfAllowedLocations": {"value":["westeurope"]}}'</code> · <code>az policy state list --filter "complianceState eq 'NonCompliant'"</code> · <code>az policy remediation create</code></td></tr>
+    <tr><td>Locks and tags</td><td>See sections 3 and 4</td><td>See sections 3 and 4</td></tr>
+    <tr><td>Budgets</td><td><code>New-AzConsumptionBudget -Amount 500 -Name b1 -Category Cost -TimeGrain Monthly -StartDate ... -NotificationKey Key1 -NotificationEnabled -NotificationThreshold 80 -ContactEmail ...</code></td><td><code>az consumption budget create --amount 500 --budget-name b1 --category cost --time-grain monthly --start-date ... --end-date ...</code> (preview; for alert thresholds/action groups in CLI deploy <code>Microsoft.Consumption/budgets</code> via Bicep/ARM or <code>az rest</code>)</td></tr>
+  </tbody>
+</table>
+<h2>7. Decision tree</h2>
+<pre>What does the wording ask for?
+├─ Same RBAC or Policy across many subscriptions ...................... Management group
+├─ Prevent creating resources outside a region ........................ Policy: Allowed locations (Deny)
+├─ Block expensive VM SKUs ............................................ Policy: Allowed virtual machine size SKUs
+├─ Require a tag on creation .......................................... Policy: Require a tag and its value (Deny)
+├─ Add the RG's tag to its resources .................................. Policy: Inherit a tag from the RG (Modify) + remediation
+├─ Fix already existing resources ..................................... Remediation task (DeployIfNotExists / Modify)
+├─ Prevent accidental deletions ....................................... Lock CanNotDelete (Owner / UAA)
+├─ Freeze a resource completely ....................................... Lock ReadOnly (beware VM start/restart)
+├─ Notify when spending exceeds X ..................................... Budget (+ action group)
+├─ View costs by department ........................................... Tags + Cost analysis (group by tag)
+├─ Find underutilized VMs ............................................. Advisor (Cost)
+├─ Move resources to another RG or subscription ....................... Move (same tenant; redo RBAC)
+├─ Move resources to another region ................................... Azure Resource Mover (not a move)
+└─ "Subscription not registered for resource type" .................... Register the resource provider</pre>
+<h2>8. Signals → answer</h2>
+<table>
+  <colgroup>
+    <col style='width:40.86%'>
+    <col style='width:59.14%'>
+  </colgroup>
+  <thead>
+    <tr><th>Wording</th><th>Answer</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>"apply the policy to all current and future subscriptions"</td><td>Assign at the <strong>management group</strong> (or at the root)</td></tr>
+    <tr><td>"resources can only be created in West Europe"</td><td>Allowed locations with effect Deny</td></tr>
+    <tr><td>"existing non-compliant resources remain", "no resources were changed"</td><td>Normal Policy behavior; to fix them, remediation</td></tr>
+    <tr><td>"users should be unable to delete the resource group", "even Owners"</td><td>Lock CanNotDelete</td></tr>
+    <tr><td>"VM cannot be started after applying a lock"</td><td>ReadOnly on the RG: switch to CanNotDelete</td></tr>
+    <tr><td>"cannot list storage keys in the portal"</td><td>ReadOnly lock on the account (or Reader role)</td></tr>
+    <tr><td>"cannot move the resource"</td><td>ReadOnly lock on source or destination; dependencies not included; different tenant; provider not registered</td></tr>
+    <tr><td>"role assignments missing after moving"</td><td>Recreate them: they do not move</td></tr>
+    <tr><td>"notify when cost exceeds 80 %", "forecasted"</td><td>Budget with actual or forecasted alert</td></tr>
+    <tr><td>"stop the VMs when the budget is reached"</td><td>Budget → action group → Automation runbook (the budget only notifies)</td></tr>
+    <tr><td>"charge back costs to departments"</td><td>Mandatory tags (Policy) + Cost analysis</td></tr>
+    <tr><td>"tags not applied to new resources in the resource group"</td><td>RG tags are not inherited: Policy Modify</td></tr>
+    <tr><td>"identify underutilized VMs", "resize recommendations"</td><td>Advisor → Cost</td></tr>
+    <tr><td>"the subscription must trust a different tenant"</td><td>Transfer subscription → change directory (resources/tags/locks keep running, but RBAC &amp; Managed Identities are wiped and Key Vault <code>tenantId</code> breaks)</td></tr>
+    <tr><td>"move subscription to another management group" fails</td><td>Missing write on source/destination MG or Owner on the subscription</td></tr>
+    <tr><td>"QuotaExceeded when creating a VM"</td><td>Request quota increase for that family and region</td></tr>
+    <tr><td>"minimize cost for a 3-year predictable VM"</td><td>Reserved instance (+ Hybrid Benefit if licenses exist)</td></tr>
+  </tbody>
+</table>
+<h2>9. Mistakes to avoid</h2>
+<ol>
+  <li>Using RBAC to limit regions, SKUs or tags: that is <strong>Azure Policy</strong>.</li>
+  <li>Expecting Policy to fix or delete existing resources: it only flags them; fixing = remediation.</li>
+  <li>Believing a ReadOnly lock is harmless: it blocks starting VMs, scaling plans, listing keys and moving resources.</li>
+  <li>Thinking Contributor can create locks: Owner or User Access Administrator is needed.</li>
+  <li>Assuming resource group tags flow down to the resources.</li>
+  <li>Believing a budget stops spending.</li>
+  <li>Moving resources between subscriptions in different tenants, or leaving out the dependencies (disks, NIC, VNet).</li>
+  <li>Forgetting to register the resource provider in the destination subscription.</li>
+  <li>Creating more than 6 levels of management groups or a second parent.</li>
+  <li>Confusing billing roles (EA / MCA) with RBAC roles.</li>
+</ol>
+</body></html>

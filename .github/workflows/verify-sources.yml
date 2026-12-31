@@ -1,0 +1,22 @@
+name: Validate AZ-104 Cheatsheet Sources
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify HTML tag balance and EN/ES structural parity
+        run: python3 scripts/build.py --verify-only
+      - name: Verify Anki & TSV flashcard deck generation
+        run: python3 scripts/build_anki.py
+      - name: Verify GitHub Pages searchable study app build
+        run: python3 scripts/build_web.py

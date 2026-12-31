@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html><head><meta charset='utf-8'>
+<title>Cheatsheet AZ-104 — 00 · Estrategia de examen, Microsoft Learn integrado, CIDR y mecánica admin</title>
+<link rel='stylesheet' href='../../styles/cheatsheet.css'>
+</head><body>
+<h1>Cheatsheet AZ-104 — 00 · Estrategia de examen, Microsoft Learn integrado, CIDR y mecánica admin</h1>
+<h2>1. Anatomía del examen AZ-104, formatos Pearson VUE y gestión del tiempo</h2>
+<table>
+  <colgroup>
+    <col style='width:31.5%'>
+    <col style='width:9.5%'>
+    <col style='width:15.5%'>
+    <col style='width:43.5%'>
+  </colgroup>
+  <thead>
+    <tr><th>Dominio oficial AZ-104</th><th>Peso</th><th>Cheatsheets</th><th>Mecánica administrativa de mayor rentabilidad</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Manage Azure identities and governance</strong></td><td><strong>20–25%</strong></td><td><code>01–03</code></td><td>Ediciones Entra (Free/P1/P2), grupos dinámicos y role-assignable, B2B, SSPR, unión RBAC vs Deny Assignments, Policy effects, locks, tags, presupuestos</td></tr>
+    <tr><td><strong>Implement and manage storage</strong></td><td><strong>15–20%</strong></td><td><code>04–06</code></td><td>Redundancia (LRS/ZRS/GRS/GZRS) y failover, SAS vs Stored Access Policy vs Entra RBAC, AzCopy, ciclo de vida/inmutabilidad de blobs, Azure Files y File Sync</td></tr>
+    <tr><td><strong>Deploy and manage Azure compute resources</strong></td><td><strong>20–25%</strong></td><td><code>07–11</code></td><td>Availability sets/zones, VMSS, discos y cifrado, despliegues ARM/Bicep, Container Instances, Container Apps, ACR, App Service plans, slots e integración VNet</td></tr>
+    <tr><td><strong>Implement and manage virtual networking</strong></td><td><strong>15–20%</strong></td><td><code>12–14</code></td><td>CIDR y subredes especiales, peering y UDRs, NSGs/ASGs, Private Endpoints + Private DNS, Load Balancer público/interno, Application Gateway, VPN/ExpressRoute, Bastion</td></tr>
+    <tr><td><strong>Monitor and maintain Azure resources</strong></td><td><strong>10–15%</strong></td><td><code>15–16 + ★</code></td><td>Métricas de Azure Monitor vs Logs (KQL), AMA y Data Collection Rules, action groups y alert processing rules, Network Watcher, vaults de Backup y ASR</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>Parámetros clave:</strong> <strong>40–60 preguntas</strong> en <strong>100 min</strong> netos de examen (~120 min de sesión total), nota de corte <strong>700 / 1000</strong>, <strong>sin penalización por fallo</strong> (jamás dejar nada en blanco) y <strong>puntuación parcial</strong> en preguntas multi-selección, desplegables (hot area) y secuencias ordenadas drag-and-drop (cada acierto parcial suma puntos).</li>
+  <li><strong>Muros irreversibles (avance sin retorno — NO se puede volver atrás al salir):</strong>
+    <strong>1) Case Studies</strong> (1–2 casos, 4–6 preguntas cada uno): <strong>leer primero el enunciado de la pregunta</strong>, anotar usuario/VM/VNet objetivo y saltar directo a la pestaña lateral correspondiente (<em>Requirements → Technical / Security</em> o <em>Existing Environment</em>) en vez de leer todo el caso de principio a fin; al salir del caso queda cerrado.
+    <strong>2) Series "Does this meet the goal?" (Yes/No)</strong> (mismo escenario, 3 soluciones sucesivas): cada pantalla se bloquea al pulsar Next; pueden ser <strong>Yes 0, 1, 2 o las 3</strong> soluciones — evaluar cada propuesta de forma independiente frente a <em>todas</em> las restricciones (coste, región, SKU, corte).</li>
+  <li><strong>Ritmo de tiempo:</strong> ~1,5 min por pregunta estándar, ~10–12 min por Case Study, marcar para revisión las dudosas sin atascarse y reservar un <strong>colchón ≥ 15 min</strong> para que las consultas en Microsoft Learn no ahoguen el tramo final.</li>
+</ul>
+<h2>2. Uso quirúrgico de Microsoft Learn durante el examen</h2>
+<ul>
+  <li><strong>Reglas del navegador integrado en pantalla dividida (Pearson VUE):</strong> restringido exclusivamente a documentación de <code>learn.microsoft.com</code> (<strong>sin Q&amp;A</strong>, <strong>sin Copilot / IA</strong>, <strong>sin inicio de sesión ni sandbox</strong>, sin enlaces externos). <strong>El reloj de 100 minutos sigue corriendo</strong> mientras Learn está abierto.</li>
+  <li><strong>NO funciona <code>Ctrl+F</code> dentro del visor integrado:</strong> la búsqueda en página está deshabilitada. Buscar con 2–4 términos exactos entre comillas (ej. <code>"Set-MgUserLicense"</code>, <code>"AzureBastionSubnet" "/26"</code>, <code>"Storage Account Key Operator"</code>), abrir el artículo de referencia y saltar directo a la sección con el índice derecho <strong>"In this article"</strong>; cerrar el panel en cuanto se confirme el dato.</li>
+</ul>
+<table>
+  <colgroup>
+    <col style='width:20%'>
+    <col style='width:42%'>
+    <col style='width:38%'>
+  </colgroup>
+  <thead>
+    <tr><th>Categoría</th><th>Consulta de alto ROI en &lt; 45 s (ABRIR MS Learn)</th><th>Trampa de 5+ min perdidos (NO abrir MS Learn)</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Sintaxis PowerShell</strong></td><td>Conjuntos exactos de parámetros y tipos en <code>Az.*</code> o <code>Microsoft.Graph</code> (ej. <code>Set-MgUserLicense -AddLicenses</code>, <code>New-AzResourceLock</code>)</td><td>Abrir guías introductorias de PowerShell cuando los verbos falsos (<code>Create-Az*</code>) se descartan al instante</td></tr>
+    <tr><td><strong>Flags de Azure CLI</strong></td><td>Nombres exactos de subcomandos o modificadores (<code>az storage account update</code>, <code>az network vnet peering create --allow-forwarded-traffic</code>)</td><td>Intentar aprender filtros JMESPath o scripting desde cero en mitad del examen</td></tr>
+    <tr><td><strong>Esquemas ARM / Bicep</strong></td><td>Propiedades de API del recurso, decoradores Bicep (<code>@secure()</code>, <code>@allowed()</code>), funciones (<code>resourceId()</code>, <code>copyIndex()</code>)</td><td>Leer tutoriales largos de Bicep para deducir una dependencia obvia entre recursos</td></tr>
+    <tr><td><strong>Roles RBAC integrados</strong></td><td><code>Actions</code>, <code>NotActions</code> y <code>DataActions</code> exactos en la página <em>Azure built-in roles</em> (saltando por categoría de servicio)</td><td>Calcular herencia multi-ámbito de RBAC + Lock + Policy (es pura deducción lógica; Learn no resuelve tu diagrama)</td></tr>
+    <tr><td><strong>Límites de servicio/SKU</strong></td><td>Cifras exactas: rutas de conversión de redundancia Storage, prefijos mínimos de subredes especiales, retención de Backup, planes App Service</td><td>Deducción de tráfico NSG + UDR + Peering o síntesis entre pestañas de un Case Study (consume 5+ min leyendo prosa)</td></tr>
+  </tbody>
+</table>
+<h2>3. Cálculo instantáneo de subredes CIDR e IPs reservadas en Azure</h2>
+<p><strong>Azure reserva 5 IPs en cada subred:</strong> <code>x.x.x.0</code> (dirección de red), <code>x.x.x.1</code> (gateway por defecto), <code>x.x.x.2</code> y <code>x.x.x.3</code> (IPs de DNS de Azure mapeadas a la IP virtual <code>168.63.129.16</code>) y la <strong>última IP</strong> (broadcast) → <strong>IPs útiles en Azure = <code>2^(32 - n) - 5</code></strong>, por lo que la <strong>primera IP asignable a una VM/NIC en una subred <code>.0/n</code> es siempre la <code>.4</code></strong>.</p>
+<table>
+  <colgroup>
+    <col style='width:8%'>
+    <col style='width:11%'>
+    <col style='width:12%'>
+    <col style='width:14%'>
+    <col style='width:55%'>
+  </colgroup>
+  <thead>
+    <tr><th>Prefijo</th><th>IPs totales</th><th>Útiles (<code>-5</code>)</th><th>Bits host / salto</th><th>Nombres obligatorios de subredes especiales y tamaños mínimos / recomendados</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>/29</code></td><td>8</td><td><strong>3</strong></td><td>3 bits (+8)</td><td>Subred válida más pequeña en Azure · mínimo técnico legacy de <code>GatewaySubnet</code> (<code>/29</code> solo Basic/sin zonas — evitar)</td></tr>
+    <tr><td><code>/28</code></td><td>16</td><td><strong>11</strong></td><td>4 bits (+16)</td><td>Mínimo técnico de <strong>App Service Regional VNet Integration</strong> (<code>/28</code>) · DMZ pequeña para NVA</td></tr>
+    <tr><td><code>/27</code></td><td>32</td><td><strong>27</strong></td><td>5 bits (+32)</td><td><code>GatewaySubnet</code> <strong>recomendado</strong> (<code>/27</code> exigido para coexistencia ExpressRoute+VPN y GWs Zone-Redundant) · <code>RouteServerSubnet</code> (<strong>mín. <code>/27</code></strong>) · <strong>Container Apps Workload Profiles</strong> (<strong>mín. <code>/27</code></strong>)</td></tr>
+    <tr><td><code>/26</code></td><td>64</td><td><strong>59</strong></td><td>6 bits (+64)</td><td><code>AzureBastionSubnet</code> (<strong>mín. estricto <code>/26</code></strong>) · <code>AzureFirewallSubnet</code> (<strong>estricto <code>/26</code></strong>) · <code>AzureFirewallManagementSubnet</code> (<strong>estricto <code>/26</code></strong>) · <strong>App Service VNet Integration</strong> <strong>recomendado</strong> (<code>/26</code>)</td></tr>
+    <tr><td><code>/25</code></td><td>128</td><td><strong>123</strong></td><td>7 bits (+128)</td><td>Subred media para cargas generales / nodos AKS (aloja 60–120 NICs con holgura)</td></tr>
+    <tr><td><code>/24</code></td><td>256</td><td><strong>251</strong></td><td>8 bits (+256)</td><td>Subred dedicada <strong>recomendada</strong> para <strong>Application Gateway v2</strong> (<code>/24</code> cubre hasta 125 instancias autoscale + mantenimiento) · subred estándar <code>.4–.254</code></td></tr>
+    <tr><td><code>/23</code></td><td>512</td><td><strong>507</strong></td><td>9 bits (+512)</td><td><strong>Container Apps Consumption-only</strong> (entorno legacy) integrado en VNet: <strong>mínimo <code>/23</code></strong> (2 bloques <code>/24</code> contiguos)</td></tr>
+  </tbody>
+</table>
+<h2>4. Matriz maestra de control: roles Entra vs RBAC vs Policy vs Locks vs Deny Assignments</h2>
+<table>
+  <colgroup>
+    <col style='width:14%'>
+    <col style='width:17%'>
+    <col style='width:16%'>
+    <col style='width:17%'>
+    <col style='width:12%'>
+    <col style='width:24%'>
+  </colgroup>
+  <thead>
+    <tr><th>Mecanismo</th><th>Plano controlado</th><th>Ámbitos válidos</th><th>Cómo se combinan varias reglas</th><th>¿Frena a <code>Owner</code>?</th><th>Impacto en plano de datos y trampa clásica de examen</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Roles de Microsoft Entra ID</strong></td><td>Identidad / directorio (usuarios, grupos, apps, licencias, dominios)</td><td>Todo el tenant o <strong>Administrative Unit</strong> (subconjunto de roles)</td><td>Unión <strong>aditiva</strong>; <strong>SIN anidación de grupos</strong> (exige grupo role-assignable assigned, P1)</td><td>No (plano distinto; GA requiere <strong>Elevate Access</strong>)</td><td>Sin acceso por defecto a recursos/datos Azure; group-based licensing y roles Entra <strong>ignoran subgrupos anidados</strong></td></tr>
+    <tr><td><strong>Azure RBAC</strong></td><td>Plano de control ARM (<code>Actions</code>) + plano de datos explícito (<code>DataActions</code>)</td><td>Management group → Suscripción → RG → Recurso</td><td>Unión <strong>aditiva</strong> de todos los ámbitos y grupos anidados transitivos (<code>NotActions</code> solo resta dentro del mismo rol)</td><td>No (<code>Owner</code> posee <code>*</code> en plano de control)</td><td><code>Owner</code> / <code>Contributor</code> / <code>Reader</code> <strong>no tienen <code>DataActions</code></strong> → 403 al leer blobs/secretos vía Entra ID sin <code>Storage Blob Data *</code> / <code>Key Vault *</code></td></tr>
+    <tr><td><strong>Azure Policy</strong></td><td>Propiedades del recurso ARM: regiones, SKUs, tags, TLS/HTTPS, extensiones</td><td>Management group → Suscripción → RG (admite exclusions y exemptions)</td><td><strong>Restrictivo</strong>: se evalúan todas (<code>append</code>/<code>modify</code> mutan la petición <em>antes</em> de <code>deny</code>)</td><td><strong>Sí</strong> (<code>RequestDisallowedByPolicy</code>)</td><td>Evalúa peticiones ARM; lo ya existente no conforme <strong>solo se marca</strong> hasta ejecutar una <strong>Remediation task</strong> (<code>Modify</code> / <code>DINE</code>)</td></tr>
+    <tr><td><strong>Resource Locks</strong></td><td>Verbos ARM de control: <code>CanNotDelete</code> (bloquea <code>DELETE</code>) · <code>ReadOnly</code> (solo permite <code>GET</code>)</td><td>Suscripción → RG → Recurso (<strong>nunca</strong> en Management Groups)</td><td>Herencia <strong>restrictiva</strong>: <code>ReadOnly</code> prevalece sobre <code>CanNotDelete</code> hacia abajo</td><td><strong>Sí</strong> (hasta que <code>Owner</code> o <code>UAA</code> quite el lock)</td><td><strong>Sin efecto en plano de datos</strong> (se borran blobs con clave/SAS/RBAC), <strong>pero <code>ReadOnly</code> bloquea <code>POST</code></strong>: start/stop/restart de VM, <code>listKeys</code>, escalado y moves</td></tr>
+    <tr><td><strong>Deny Assignments</strong></td><td>Acciones ARM de control y datos protegidas por un stack o managed app</td><td>Suscripción → RG → Recurso (creados solo por sistema)</td><td><strong>Resta explícita</strong>: se evalúa <strong>antes</strong> de los permisos RBAC</td><td><strong>Sí</strong> (salvo <code>excludedPrincipals</code> / <code>excludedActions</code>)</td><td><strong>No se crean a mano en IAM</strong>; solo los adjuntan <strong>Deployment Stacks</strong>, <strong>Managed Applications</strong> o Blueprints legacy</td></tr>
+  </tbody>
+</table>
+<h2>5. Tres listas de comprobación en 4 pasos para preguntas cruzadas</h2>
+<pre>[A] MOVER RECURSOS (RG ↔ RG, Suscripción ↔ Suscripción o Entre Regiones)
+  1. Tenant y Provider : Origen y destino DEBEN compartir el mismo tenant Entra (si no, transferir antes la suscripción → borra RBAC y MIs); registrar el Resource Provider en destino; entre regiones se usa Azure Resource Mover (no Move-AzResource).
+  2. Locks y Bloqueos  : Cualquier lock ReadOnly en RG/suscripción origen O destino bloquea el move (CanNotDelete suele permitirlo, aunque se recomienda quitar locks temporalmente); parar/borrar antes Backup/ASR activos, ADE o asociaciones Standard PIP no soportadas.
+  3. Mover Juntos      : Mover una VNet de suscripción exige mover en la MISMA operación la VNet + todas sus VMs/NICs dependientes, y borrar antes los VNet peerings (recrearlos después).
+  4. Efectos Post-Move : Los RGs origen y destino bloquean escrituras de control hasta 4 h (las cargas siguen activas); los tags viajan con el recurso, cambia el Resource ID y las asignaciones RBAC a nivel de recurso SE PIERDEN (recrear en destino).
+
+[B] ACCESO EFECTIVO (¿Por qué una operación funciona o devuelve 403 AuthorizationFailed / RequestDisallowed?)
+  1. Deny Assignment   : Comprobar deny assignment de Deployment Stack / Managed App en MG/Sub/RG/Recurso → bloquea incluso a Owner salvo que principal/acción esté en excludedPrincipals / excludedActions.
+  2. Resource Lock     : Comprobar locks heredados (Sub → RG → Recurso) → CanNotDelete bloquea DELETE; ReadOnly bloquea PUT, PATCH, DELETE y todo POST (arrancar/parar/reiniciar VM, listKeys).
+  3. Azure Policy      : Comprobar asignaciones activas (menos exclusions/exemptions) → append/modify alteran antes la petición y luego deny bloquea PUT/PATCH (denyAction bloquea DELETE) incluso a Owner.
+  4. Unión RBAC y Plano: Unión de (MG ∪ Sub ∪ RG ∪ Recurso) del usuario + grupos Entra transitivos (¡verificar rol PIM activado!); separar plano de control (Actions - NotActions) de plano de datos (DataActions - NotDataActions).
+
+[C] FLUJO DE PAQUETES Y CONECTIVIDAD (¿Por qué el Origen no llega al Destino?)
+  1. Peering/Topología : Rangos CIDR sin solape; estado de Peering "Connected" en AMBAS VNets; revisar Allow forwarded traffic + Allow gateway transit (hub) / Use remote gateways (spoke); el peering NO ES TRANSITIVO sin NVA/Firewall/GW en hub + UDR.
+  2. Rutas Efectivas   : La NIC origen aplica Longest Prefix Match (LPM); desempate a igual prefijo: Service Endpoint / Peering &gt; UDR &gt; BGP &gt; System; si Next Hop = Virtual Appliance, activar IP Forwarding en la NIC Azure Y dentro del SO invitado.
+  3. Doble Puerta NSG  : Salida debe superar [NSG de NIC origen] Y [NSG de Subred origen]; Entrada debe superar [NSG de Subred destino] Y [NSG de NIC destino] (stateful; gana el número de prioridad más bajo 100–4096 antes de 65000/65001/65500).
+  4. PaaS y Private DNS: Revisar Firewall de Storage/KV/SQL (acceso público cerrado o falta IP/subred); con Private Endpoints, verificar que la zona Private DNS privatelink.&lt;zona&gt; tenga Virtual Network Link a la VNet cliente/DNS para resolver a IP privada.</pre>
+<h2>6. Decodificador de sintaxis: Azure CLI vs PowerShell vs ARM JSON vs Bicep</h2>
+<table>
+  <colgroup>
+    <col style='width:15%'>
+    <col style='width:28%'>
+    <col style='width:29%'>
+    <col style='width:28%'>
+  </colgroup>
+  <thead>
+    <tr><th>Dimensión</th><th>PowerShell (<code>Az.*</code> / <code>Microsoft.Graph</code>)</th><th>Azure CLI (<code>az</code>)</th><th>ARM JSON vs Bicep</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Verbos válidos vs trampas falsas</strong></td><td>SOLO verbos aprobados: <code>Get-</code>, <code>New-</code>, <code>Set-</code>, <code>Update-</code>, <code>Add-</code>, <code>Remove-</code>, <code>Start-</code>, <code>Stop-</code>, <code>Restart-</code>, <code>Invoke-</code>, <code>Move-</code>, <code>Switch-</code> · <strong>Falsos:</strong> <code>Create-Az*</code>, <code>Delete-Az*</code>, <code>Modify-Az*</code>, <code>List-Az*</code> · <strong>Retirados:</strong> <code>AzureRM*</code>, <code>AzureAD</code>, <code>MSOnline</code></td><td><code>az &lt;servicio&gt; &lt;sub&gt; create | show | list | update | delete | start | stop | deallocate</code> (flags con guiones: <code>--resource-group</code> / <code>-g</code>, <code>--name</code> / <code>-n</code>, <code>--location</code> / <code>-l</code>)</td><td><strong>ARM JSON:</strong> <code>"$schema"</code>, <code>contentVersion</code>, <code>parameters</code>, <code>variables</code>, <code>resources</code>, <code>outputs</code> · <strong>Bicep:</strong> <code>param</code>, <code>var</code>, <code>resource sim 'Tipo@Api' = {}</code>, <code>module</code>, <code>output</code>, <code>existing</code></td></tr>
+    <tr><td><strong>Filtrado y variables</strong></td><td>Tubería de objetos: <code>Get-AzVM -Status | Where-Object { $_.PowerState -eq 'VM running' }</code> · hashtables <code>@{Env="Prod"}</code></td><td>Filtro JMESPath: <code>az vm list -d --query "[?powerState=='VM running'].name" -o tsv</code> · pares <code>Clave=Valor</code></td><td><strong>ARM:</strong> <code>"[parameters('p')]"</code>, <code>"[variables('v')]"</code>, <code>"[resourceGroup().location]"</code>, <code>"[concat(...)]"</code> · <strong>Bicep:</strong> <code>p</code> directo, interpolación <code>'${p}-vm'</code>, decoradores <code>@secure()</code>, <code>@allowed([...])</code></td></tr>
+    <tr><td><strong>Dependencias y bucles</strong></td><td>Líneas imperativas secuenciales; <code>ForEach-Object</code>; tareas en segundo plano (<code>-AsJob</code>)</td><td>Comandos shell secuenciales; <code>--no-wait</code> para ejecución asíncrona</td><td><strong>ARM:</strong> <code>"dependsOn": ["[resourceId(...)]"]</code> explícito (si falta → fallo de carrera) y <code>"copy"</code> / <code>copyIndex()</code> · <strong>Bicep:</strong> dependencia implícita automática vía <code>vnet.id</code> y <code>[for i in range(0, n): {...}]</code></td></tr>
+    <tr><td><strong>Despliegue y vista previa</strong></td><td><code>New-AzResourceGroupDeployment -ResourceGroupName RG1 -TemplateFile main.bicep -Mode Incremental -WhatIf</code></td><td><code>az deployment group create -g RG1 -f main.bicep --mode Incremental</code> · previa: <code>az deployment group what-if</code></td><td><strong><code>Incremental</code></strong> (default): añade/actualiza lo declarado · <strong><code>Complete</code></strong>: <strong>¡BORRA</strong> cualquier recurso del RG que no figure en la plantilla!</td></tr>
+  </tbody>
+</table>
+<h2>7. Señales → respuesta</h2>
+<table>
+  <colgroup>
+    <col style='width:42%'>
+    <col style='width:58%'>
+  </colgroup>
+  <thead>
+    <tr><th>Enunciado</th><th>Respuesta</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Serie "Does this meet the goal?" de 3 pantallas Yes/No</td><td>Evaluar cada pantalla de forma independiente frente a todas las restricciones; pueden ser <strong>Yes</strong> 0, 1, 2 o las 3 (muro sin retorno)</td></tr>
+    <tr><td>Duda sobre parámetro exacto de cmdlet o <code>DataActions</code> de un rol</td><td>Abrir <strong>Microsoft Learn</strong> integrado, buscar identificador entre comillas, usar índice <strong>"In this article"</strong> (sin <code>Ctrl+F</code>), cerrar en &lt; 45 s</td></tr>
+    <tr><td>"Smallest subnet for 25 VMs" / "primera IP de VM en <code>10.0.1.0/26</code>"</td><td><strong><code>/27</code></strong> (<code>32 - 5 = 27</code> IPs útiles; <code>/28</code> solo da 11) / <strong><code>10.0.1.4</code></strong> (<code>.0–.3</code> y <code>.63</code> reservadas)</td></tr>
+    <tr><td>"Falla la validación de subred al desplegar Bastion o Azure Firewall"</td><td>Nombre exacto <strong><code>AzureBastionSubnet</code></strong> o <strong><code>AzureFirewallSubnet</code></strong> con prefijo <strong><code>/26</code> o mayor</strong></td></tr>
+    <tr><td>"Impedir borrado incluso a Owners manteniendo el arranque de VMs"</td><td><strong>Lock <code>CanNotDelete</code></strong> (nunca <code>ReadOnly</code>, que bloquea <code>POST</code> start/stop/restart)</td></tr>
+    <tr><td>"No se puede arrancar, escalar o mover la VM ni listar claves de storage"</td><td><strong>Lock <code>ReadOnly</code></strong> heredado en el recurso, RG o suscripción → quitar o bajar a <code>CanNotDelete</code></td></tr>
+    <tr><td>"Impedir incluso a Owners crear VMs serie G o fuera de Europa"</td><td><strong>Azure Policy</strong> (<code>Allowed virtual machine size SKUs</code> / <code>Allowed locations</code>, effect <code>Deny</code>) — nunca RBAC</td></tr>
+    <tr><td>"Subscription Owner recibe 403 al leer blobs con credenciales Entra"</td><td>Asignar <strong><code>Storage Blob Data Reader</code> / <code>Contributor</code></strong> (<code>Owner</code> no tiene <code>DataActions</code>)</td></tr>
+    <tr><td>"Ni siquiera Subscription Owner puede borrar un recurso y no hay locks"</td><td><strong>Deny Assignment</strong> del sistema creado por un <strong>Deployment Stack</strong> o <strong>Managed Application</strong></td></tr>
+    <tr><td>"Los miembros de un subgrupo anidado no reciben licencia ni rol Entra"</td><td><strong>Group-based licensing</strong> y los grupos <strong>role-assignable</strong> ignoran la anidación → hacerlos miembros directos</td></tr>
+    <tr><td>Opción con <code>Create-AzVM</code>, <code>Delete-AzDisk</code> o <code>New-AzureRMVm</code></td><td>Descartar al instante: verbos PowerShell falsos y módulo retirado → elegir <strong><code>New-AzVm</code></strong> / <strong><code>Remove-AzDisk</code></strong></td></tr>
+    <tr><td>"Spoke1 no llega a Spoke2 vía Hub pese a peerings Connected"</td><td>El peering <strong>no es transitivo</strong> → NVA/Firewall en Hub (<strong>IP Forwarding</strong> en NIC + SO) + <strong>UDRs</strong> + <code>Allow forwarded traffic</code></td></tr>
+  </tbody>
+</table>
+<h2>8. Errores a evitar</h2>
+<ol>
+  <li>Leer un Case Study entero de arriba abajo antes de mirar la Pregunta 1 → Leer primero el enunciado de la pregunta, saltar directo a la pestaña Requirements o Environment correspondiente y revisar todo antes de cruzar el muro irreversible del caso.</li>
+  <li>Pulsar <code>Ctrl+F</code> o leer guías conceptuales largas en el Microsoft Learn del examen mientras corre el reloj de 100 minutos → Buscar entre comillas cmdlets, flags CLI, nombres de rol o tablas SKU exactas y navegar con el índice derecho "In this article" en menos de 45 segundos.</li>
+  <li>Restar solo 2 IPs (red y broadcast) al dimensionar subredes en Azure → Restar siempre las <strong>5 IPs reservadas por Azure</strong> (<code>2^(32-n) - 5</code>: <code>.0</code>, <code>.1</code> gateway, <code>.2–.3</code> DNS mapeadas a <code>168.63.129.16</code> y broadcast), dejando la <code>.4</code> como primera IP útil de VM.</li>
+  <li>Dimensionar <code>AzureBastionSubnet</code> o <code>AzureFirewallSubnet</code> como <code>/27</code> o ponerles nombres propios → Usar los nombres obligatorios exactos <code>AzureBastionSubnet</code> y <code>AzureFirewallSubnet</code> con prefijo mínimo <code>/26</code> (<code>GatewaySubnet</code> y <code>RouteServerSubnet</code> usan <code>/27</code>).</li>
+  <li>Aplicar un lock <code>ReadOnly</code> a un RG de VMs o Storage para evitar borrados accidentales → Usar un lock <code>CanNotDelete</code>, ya que <code>ReadOnly</code> bloquea toda operación <code>POST</code>/<code>PUT</code> de control, incluidos start/stop/restart de VMs, <code>listKeys</code>, escalado, tags y movimiento de recursos.</li>
+  <li>Creer que asignar <code>Reader</code> en un resource group recorta el rol <code>Owner</code> o <code>Contributor</code> heredado de la suscripción → Recordar que Azure RBAC es estrictamente aditivo (<code>MG ∪ Sub ∪ RG ∪ Recurso</code>); solo <strong>Deny Assignments</strong>, <strong>Resource Locks</strong> o <strong>Azure Policy <code>Deny</code></strong> bloquean un permiso heredado.</li>
+  <li>Intentar restringir regiones permitidas, SKUs de VM o tags obligatorios mediante roles RBAC personalizados → Asignar <strong>Azure Policy</strong> (<code>Deny</code>, <code>Modify</code>, <code>Append</code>, <code>DeployIfNotExists</code>), que evalúa propiedades del recurso y se impone incluso sobre los <code>Owners</code>.</li>
+  <li>Anidar subgrupos dentro de un grupo con licencias o role-assignable esperando que hereden licencias o roles de Entra → Añadir a los usuarios como miembros directos de primer nivel (o usar regla dinámica de usuarios para licencias), pues solo Azure RBAC y Conditional Access evalúan grupos anidados.</li>
+  <li>Mover recursos entre RGs o suscripciones esperando conservar sus asignaciones RBAC a nivel de recurso, o intentar moverlos directamente entre tenants distintos → Recrear las asignaciones RBAC del recurso en el destino (los tags viajan, el RBAC del recurso no) y transferir antes la suscripción de tenant si cambia el directorio Entra.</li>
+  <li>Elegir cmdlets trampa como <code>Create-Az*</code> / <code>Delete-Az*</code> o desplegar plantillas ARM/Bicep en modo <code>Complete</code> sobre RGs compartidos → Elegir verbos aprobados de PowerShell (<code>New-Az*</code>, <code>Remove-Az*</code>, <code>Set-Az*</code>) y desplegar en modo <code>Incremental</code> con vista previa <code>What-If</code> para no borrar recursos omitidos.</li>
+</ol>
+</body></html>

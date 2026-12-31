@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html><head><meta charset='utf-8'>
+<title>Cheatsheet AZ-104 — 05 · Storage access: keys, SAS, stored access policies and identity for Azure Files</title>
+<link rel='stylesheet' href='../../styles/cheatsheet.css'>
+</head><body>
+<h1>Cheatsheet AZ-104 — 05 · Storage access: keys, SAS, stored access policies and identity for Azure Files</h1>
+<h2>1. The four ways to authorize</h2>
+<table>
+  <colgroup>
+    <col style='width:14.96%'>
+    <col style='width:27.63%'>
+    <col style='width:15.83%'>
+    <col style='width:16.69%'>
+    <col style='width:24.89%'>
+  </colgroup>
+  <thead>
+    <tr><th>Method</th><th>What it is</th><th>Scope</th><th>Revoke</th><th>Signal</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Shared Key</strong> (access keys)</td><td>Two 512-bit keys with <strong>full access</strong> to the whole account (all services and data)</td><td>Everything</td><td>Regenerate the key</td><td>"full access", "connection string", "mount with account key"</td></tr>
+    <tr><td><strong>SAS</strong> (shared access signature)</td><td>Token in the URL with permissions, resources, time window, IP and protocol</td><td>Whatever the token says</td><td>Depends on the type (section 3)</td><td>"temporary access", "specific container", "partner without an account"</td></tr>
+    <tr><td><strong>Microsoft Entra ID</strong> (data RBAC)</td><td>Roles with DataActions on blob, queue, table or Files</td><td>Per role and scope (account, container)</td><td>Remove the assignment</td><td>"most secure", "identity-based", "no keys in code"</td></tr>
+    <tr><td><strong>Anonymous access</strong></td><td>Container with Blob or Container level, if the account allows it</td><td>Public read</td><td>Change the level / disable on the account</td><td>"publicly readable images on a website"</td></tr>
+  </tbody>
+</table>
+<p><strong>Golden rule of the exam:</strong> when asked for "the most secure" or "least privilege" → <strong>Entra ID</strong> (managed identity for apps, user delegation SAS for sharing); keys and key-signed SAS only if the wording requires them.</p>
+<h2>2. Access keys</h2>
+<ul>
+  <li>Two keys (<strong>key1 / key2</strong>) to rotate without interruption: switch the apps to key2, regenerate key1, and vice versa. Regenerating a key <strong>invalidates every SAS signed with it</strong> (account and service SAS). A <strong>rotation reminder</strong> can be set (e.g. 90 days) and <strong>Key Vault</strong> can manage and rotate the keys for you.</li>
+  <li>Who can see them: requires the <code>Microsoft.Storage/storageAccounts/listKeys/action</code> action → Owner, Contributor, Storage Account Contributor, <strong>Storage Account Key Operator Service Role</strong> (list and regenerate only). <strong>Not Reader</strong> (and a ReadOnly lock blocks it too).</li>
+  <li><strong>"Allow storage account key access" = Disabled</strong> → keys and key-signed SAS are blocked; only Entra ID and user delegation SAS work. Azure Files over SMB with a key stops mounting. Azure Policy can enforce this setting. Apps using a connection string fail with 403.</li>
+  <li>Connection string = <code>DefaultEndpointsProtocol=https;AccountName=st1;AccountKey=...</code> → equivalent to handing over the key.</li>
+</ul>
+<h2>3. SAS: three types</h2>
+<table>
+  <colgroup>
+    <col style='width:10.5%'>
+    <col style='width:31.08%'>
+    <col style='width:23.02%'>
+    <col style='width:35.4%'>
+  </colgroup>
+  <thead>
+    <tr><th></th><th>Account SAS</th><th>Service SAS</th><th>User delegation SAS</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Signed with</td><td>Account key</td><td>Account key</td><td><strong>Entra ID credentials</strong> (user delegation key)</td></tr>
+    <tr><td>Scope</td><td>One or several <strong>services</strong> (blob, file, queue, table) and service-level operations (create containers, properties)</td><td><strong>One</strong> resource of <strong>one</strong> service: container, blob, share, file, queue, table</td><td>Blob (container or blob; also Data Lake) and, recently, queue, table and Files</td></tr>
+    <tr><td>Stored access policy</td><td>No</td><td><strong>Yes</strong> (up to <strong>5</strong> per container / share / queue / table)</td><td>No</td></tr>
+    <tr><td>Duration</td><td>Whatever you set (expiration policy recommended)</td><td>Whatever you set</td><td>Maximum <strong>7 days</strong></td></tr>
+    <tr><td>Revoke</td><td>Regenerate the key</td><td>Delete or edit the <strong>stored access policy</strong>; if ad hoc, regenerate the key</td><td><code>az storage account revoke-delegation-keys</code> / <code>Revoke-AzStorageAccountUserDelegationKeys</code> (revokes <strong>ALL</strong> user delegation keys across the account; to invalidate one issuer only, remove their RBAC role)</td></tr>
+    <tr><td>Permission to create it</td><td>Having the key</td><td>Having the key</td><td>Role with <code>generateUserDelegationKey</code> (e.g. <strong>Storage Blob / File / Queue / Table Delegator</strong> or Storage Blob Data Contributor / Owner)</td></tr>
+    <tr><td>Signal</td><td>"access to multiple services", "create containers"</td><td>"share one blob / container", "revoke without regenerating keys" → + policy</td><td>"most secure", "no account key"</td></tr>
+  </tbody>
+</table>
+<table>
+  <colgroup>
+    <col style='width:12.66%'>
+    <col style='width:87.34%'>
+  </colgroup>
+  <thead>
+    <tr><th>Parameter</th><th>Meaning</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>sv</code></td><td>Service version</td></tr>
+    <tr><td><code>ss</code></td><td>Services (account SAS): <strong>b</strong>lob, <strong>f</strong>ile, <strong>q</strong>ueue, <strong>t</strong>able</td></tr>
+    <tr><td><code>srt</code></td><td>Resource types (account SAS): <strong>s</strong>ervice, <strong>c</strong>ontainer, <strong>o</strong>bject</td></tr>
+    <tr><td><code>sr</code></td><td>Resource (service SAS): b = blob, c = container, s = share, f = file, d = directory</td></tr>
+    <tr><td><code>sp</code></td><td>Permissions: <strong>r</strong>ead, <strong>w</strong>rite, <strong>d</strong>elete, <strong>l</strong>ist, <strong>a</strong>dd, <strong>c</strong>reate, <strong>u</strong>pdate, <strong>p</strong>rocess, <strong>t</strong>ags, <strong>x</strong> delete versions...</td></tr>
+    <tr><td><code>st</code> / <code>se</code></td><td>Start / <strong>expiry</strong> (UTC, ISO 8601 format)</td></tr>
+    <tr><td><code>sip</code></td><td>Allowed IP or range</td></tr>
+    <tr><td><code>spr</code></td><td>Protocol: <code>https</code> (recommended) or <code>https,http</code></td></tr>
+    <tr><td><code>si</code></td><td><strong>Stored access policy</strong> identifier</td></tr>
+    <tr><td><code>sig</code></td><td>HMAC signature</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>Stored access policy:</strong> defined on the container (or share, queue, table) with permissions, start and end; the service SAS that reference it <strong>inherit</strong> those limits. Changing the expiry or deleting the policy revokes all associated SAS at once <strong>without regenerating keys</strong>. Account SAS and user delegation SAS cannot use it.</li>
+  <li>A SAS <strong>cannot be audited or counted</strong> (it is generated on the client). Best practices: HTTPS, short expiry, start 15 min in the past (clock skew), least privilege, <strong>SAS expiration policy</strong> on the account (warns if someone creates a longer SAS), revocation plan.</li>
+  <li>"SAS stopped working" → the key was regenerated, it expired, the client clock is off, IP outside <code>sip</code>, HTTP with <code>spr=https</code>, or key access was disabled.</li>
+</ul>
+<h2>4. Entra ID and data roles</h2>
+<table>
+  <colgroup>
+    <col style='width:10.07%'>
+    <col style='width:59.71%'>
+    <col style='width:30.22%'>
+  </colgroup>
+  <thead>
+    <tr><th>Service</th><th>Roles</th><th>Notes</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Blob</td><td><strong>Storage Blob Data Owner</strong> (everything + Data Lake ACLs) · <strong>Data Contributor</strong> (read, write, delete) · <strong>Data Reader</strong> · <strong>Storage Blob Delegator</strong> (create user delegation key)</td><td>Scope: account, container; ABAC conditions possible</td></tr>
+    <tr><td>Queue</td><td>Storage Queue Data Contributor · Reader · <strong>Message Processor</strong> (read and delete) · <strong>Message Sender</strong> (add)</td><td>For Functions / apps with MI</td></tr>
+    <tr><td>Table</td><td>Storage Table Data Contributor · Reader</td><td>—</td></tr>
+    <tr><td>Files (SMB)</td><td><strong>Storage File Data SMB Share Reader</strong> · <strong>Contributor</strong> · <strong>Elevated Contributor</strong> (modifies NTFS ACLs)</td><td><strong>Share</strong>-level permission; inside, the Windows ACLs rule</td></tr>
+    <tr><td>Files (REST / portal)</td><td><strong>Storage File Data Privileged Contributor / Reader</strong></td><td>Bypass the ACLs; to operate from the portal, PowerShell or AzCopy with Entra ID</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>Owner / Contributor have no data access</strong> with Entra ID: the portal shows "You do not have permissions" when opening a container with Entra authentication; switch to "Access key" or add Storage Blob Data Reader. The <strong>"Default to Microsoft Entra authorization in the Azure portal"</strong> toggle sets the default method.</li>
+  <li>For an <strong>app or VM</strong> → managed identity + data role (never keys in code). For a <strong>user</strong> → data role on just the right container.</li>
+</ul>
+<h2>5. Anonymous blob access</h2>
+<ul>
+  <li>Two levels: the <strong>account</strong> must have "Allow Blob anonymous access" = Enabled (new accounts come with it <strong>Disabled</strong>) and the <strong>container</strong> a level: <strong>Private</strong> (default), <strong>Blob</strong> (read blobs if you know the URL, no listing) or <strong>Container</strong> (read and list). "Public website images, no listing" → Blob. For security, Azure Policy can forbid anonymous access.</li>
+</ul>
+<h2>6. Identity for Azure Files (SMB)</h2>
+<table>
+  <colgroup>
+    <col style='width:15.11%'>
+    <col style='width:57.7%'>
+    <col style='width:27.19%'>
+  </colgroup>
+  <thead>
+    <tr><th>Identity source</th><th>Requirements</th><th>Who it is for</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>On-premises AD DS</strong></td><td>Join the storage account to the domain (computer object or service account with <code>Join-AzStorageAccount</code>), users <strong>synchronized</strong> to Entra ID, clients with line of sight to the <strong>DC</strong></td><td>File server migration; AD DS-joined machines</td></tr>
+    <tr><td><strong>Microsoft Entra Domain Services</strong></td><td>Enable on the account; the managed domain issues the Kerberos tickets</td><td>Lift-and-shift without your own DCs; VMs joined to Entra DS</td></tr>
+    <tr><td><strong>Microsoft Entra Kerberos</strong></td><td><strong>Hybrid OR cloud-only</strong> Entra users; <strong>Entra joined or hybrid joined</strong> clients (<code>CloudKerberosTicketRetrievalEnabled</code> + exclude storage account from MFA in Conditional Access); no DC line of sight needed to mount (editing hybrid NTFS ACLs via Explorer still needs DC sight)</td><td>Remote work, Windows 365 / AVD, no VPN</td></tr>
+    <tr><td><strong>Account key</strong></td><td>Nothing, but it is <strong>superuser</strong>: ignores the ACLs</td><td>Initial mount to set ACLs with <code>icacls</code>, scripts; not recommended for users</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Two permission levels: <strong>share</strong> (Storage File Data SMB Share * RBAC role or a <strong>default permission</strong> for all authenticated users) and <strong>directory / file</strong> (regular NTFS ACLs with icacls or Explorer, after mounting with the key).</li>
+  <li>Network: SMB uses port <strong>445</strong> with SMB 3.x encryption; many ISPs block it → mounting from on-prem requires <strong>VPN / ExpressRoute + private endpoint</strong>, or caching with <strong>Azure File Sync</strong>. <strong>NFS 4.1</strong> (Premium only) does not use identities: network control only (VNet / private endpoint); optional encryption in transit with TLS (AZNFS client) and its own "Require Encryption in Transit for NFS" setting.</li>
+  <li>Mounting: Windows <code>net use Z: \\st1.file.core.windows.net\share1 /user:Azure\st1 &lt;key&gt;</code> (or the portal's "Connect" script); Linux <code>mount -t cifs //st1.file.core.windows.net/share1 /mnt/share1 -o username=st1,password=&lt;key&gt;,serverino</code>. With identity, a plain <code>net use</code> without credentials from a joined machine is enough.</li>
+</ul>
+<h2>7. Commands that show up</h2>
+<table>
+  <colgroup>
+    <col style='width:9.93%'>
+    <col style='width:53.24%'>
+    <col style='width:36.83%'>
+  </colgroup>
+  <thead>
+    <tr><th>Task</th><th>PowerShell (Az.Storage)</th><th>Azure CLI</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Regenerate key</td><td><code>New-AzStorageAccountKey -ResourceGroupName RG1 -Name st1 -KeyName key1</code></td><td><code>az storage account keys renew -n st1 -g RG1 --key primary</code></td></tr>
+    <tr><td>Disable keys</td><td><code>Set-AzStorageAccount -ResourceGroupName RG1 -Name st1 -AllowSharedKeyAccess $false</code></td><td><code>az storage account update -n st1 --allow-shared-key-access false</code></td></tr>
+    <tr><td>Account SAS</td><td><code>New-AzStorageAccountSASToken -Service Blob,File -ResourceType Service,Container,Object -Permission "rl" -ExpiryTime (Get-Date).AddDays(7) -Protocol HttpsOnly -Context $ctx</code></td><td><code>az storage account generate-sas --account-name st1 --services bf --resource-types sco --permissions rl --expiry 2026-12-31T00:00Z --https-only</code></td></tr>
+    <tr><td>Service SAS</td><td><code>New-AzStorageContainerSASToken -Name c1 -Permission rl -ExpiryTime ... - Context $ctx</code> · <code>New-AzStorageBlobSASToken -Container c1 -Blob f.txt - Permission r ...</code> · with policy: <code>-Policy p1</code></td><td><code>az storage container generate-sas -n c1 --permissions rl --expiry ... --account-name st1</code> · <code>az storage blob generate-sas</code> · with policy: <code>--policy-name p1</code></td></tr>
+    <tr><td>User delegation SAS</td><td><code>$ctx = New-AzStorageContext -StorageAccountName st1 -UseConnectedAccount</code> → <code>New-AzStorageContainerSASToken ... -Context $ctx</code> · revoke all: <code>Revoke-AzStorageAccountUserDelegationKeys -ResourceGroupName RG1 -StorageAccountName st1</code></td><td><code>az storage container generate-sas -n c1 --permissions r --expiry ... --auth-mode login --as-user</code> · revoke all: <code>az storage account revoke-delegation-keys -n st1 -g RG1</code></td></tr>
+    <tr><td>Stored access policy</td><td><code>New-AzStorageContainerStoredAccessPolicy -Container c1 -Policy p1 - Permission rl -ExpiryTime ...</code> · <code>Set-AzStorageContainerStoredAccessPolicy</code> · <code>Remove-...</code></td><td><code>az storage container policy create -c c1 -n p1 --permissions rl --expiry ...</code> · <code>update</code> · <code>delete</code></td></tr>
+    <tr><td>Data role</td><td><code>New-AzRoleAssignment -SignInName ana@contoso.com -RoleDefinitionName "Storage Blob Data Reader" -Scope &lt;account or container id&gt;</code></td><td><code>az role assignment create --assignee ana@contoso.com --role "Storage Blob Data Reader" - -scope &lt;id&gt;</code></td></tr>
+    <tr><td>Anonymous access</td><td><code>Set-AzStorageAccount ... -AllowBlobPublicAccess $true</code> · <code>Set-AzStorageContainerAcl -Name c1 -Permission Blob</code></td><td><code>az storage account update --allow-blob-public-access true</code> · <code>az storage container set-permission -n c1 --public-access blob</code></td></tr>
+    <tr><td>Files with AD DS</td><td>(<code>AzFilesHybrid</code> module) <code>Join-AzStorageAccount -ResourceGroupName RG1 -StorageAccountName st1 -DomainAccountType ComputerAccount</code></td><td>Entra Kerberos: <code>az storage account update -n st1 --enable-files-aadkerb true [--domain-name contoso.com --domain-guid &lt;guid&gt;]</code></td></tr>
+  </tbody>
+</table>
+<h2>8. Decision tree</h2>
+<pre>What does the wording ask for?
+├─ App in Azure accesses blobs without secrets ......................... Managed identity + Storage Blob Data Contributor
+├─ User views blobs in the portal with their account ................... Storage Blob Data Reader (Owner is not enough)
+├─ Share a blob with an external party for a few days .................. Service SAS (user delegation SAS if "secure")
+├─ Be able to revoke without regenerating keys ......................... Service SAS + stored access policy
+├─ Access to several services or create containers ..................... Account SAS
+├─ The most secure SAS, no key ......................................... User delegation SAS (max. 7 days)
+├─ Forbid the use of keys and key-signed SAS ........................... Allow storage account key access = Disabled
+├─ Rotate keys without interruption .................................... Alternate key1 / key2 (or Key Vault)
+├─ Public images for a website ......................................... Account with anonymous access + Blob-level container
+├─ SMB share with AD permissions for domain machines ................... Join to AD DS + SMB Share roles + NTFS ACLs
+├─ SMB share for Entra joined machines without VPN or DC ............... Entra Kerberos
+├─ SMB share without your own DCs (lift and shift) ..................... Entra Domain Services
+├─ Users cannot mount from the office .................................. Port 445 blocked → VPN/ER + private endpoint or File Sync
+└─ NFS ................................................................. Premium + VNet / private endpoint (no identity)</pre>
+<h2>9. Signals → answer</h2>
+<table>
+  <colgroup>
+    <col style='width:52.09%'>
+    <col style='width:47.91%'>
+  </colgroup>
+  <thead>
+    <tr><th>Wording</th><th>Answer</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>"most secure way for the app to access the storage account"</td><td>Managed identity + data role</td></tr>
+    <tr><td>"Owner cannot browse the container in the portal"</td><td>Missing Storage Blob Data Reader (or use the key)</td></tr>
+    <tr><td>"generate a SAS that can be revoked without regenerating keys"</td><td>Service SAS + stored access policy</td></tr>
+    <tr><td>"SAS valid for 7 days, no storage key, Microsoft Entra"</td><td>User delegation SAS</td></tr>
+    <tr><td>"allow listing blobs in the container for a SAS"</td><td><code>l</code> (list) permission in <code>sp</code></td></tr>
+    <tr><td>"SAS must only work over HTTPS from the office IP"</td><td><code>spr=https</code> + <code>sip</code></td></tr>
+    <tr><td>"SAS works on one blob but fails to create containers"</td><td>It is a service SAS: an account SAS with <code>srt</code> = s,c is needed</td></tr>
+    <tr><td>"after regenerating key1 the application fails"</td><td>Its SAS / connection strings used key1 → rotate to key2 first</td></tr>
+    <tr><td>"prevent the use of shared keys"</td><td>Allow storage account key access = Disabled (and Policy to audit it)</td></tr>
+    <tr><td>"images must be publicly readable but not listable"</td><td>Container public access = Blob</td></tr>
+    <tr><td>"anonymous access option is grayed out"</td><td>The account has "Allow Blob anonymous access" set to Disabled</td></tr>
+    <tr><td>"file share with NTFS permissions for domain users"</td><td>AD DS identity + Storage File Data SMB Share Contributor + icacls</td></tr>
+    <tr><td>"users must access the share from Entra joined devices over the internet"</td><td>Entra Kerberos</td></tr>
+    <tr><td>"mount fails with error 53 / 67 from on-premises"</td><td>Port 445 blocked</td></tr>
+    <tr><td>"set NTFS ACLs on the share"</td><td>Mount with the <strong>key</strong> (superuser) or the Elevated Contributor role</td></tr>
+    <tr><td>"copy files to the share with AzCopy from the portal/REST using identity"</td><td>Storage File Data Privileged Contributor</td></tr>
+    <tr><td>"Storage Account Key Operator Service Role"</td><td>List and regenerate keys only (least privilege for rotation)</td></tr>
+  </tbody>
+</table>
+<h2>10. Mistakes to avoid</h2>
+<ol>
+  <li>Handing over the account key (or the connection string) when temporary or scoped access is requested: that is a SAS.</li>
+  <li>Believing an ad hoc key-signed SAS can be revoked without regenerating the key.</li>
+  <li>Attaching a stored access policy to an account SAS or a user delegation SAS: service SAS only.</li>
+  <li>Requesting a 30-day user delegation SAS: the maximum is 7.</li>
+  <li>Thinking Owner or Contributor read blobs with Entra ID: <strong>data</strong> roles are needed.</li>
+  <li>Forgetting that regenerating a key breaks the SAS signed with it and the apps using a connection string.</li>
+  <li>Setting anonymous access on the container without enabling it on the account first.</li>
+  <li>Enabling more than one SMB identity source on the same storage account (AD DS, Entra DS and Entra Kerberos are <strong>mutually exclusive</strong> per account), enforcing MFA in Conditional Access on an Entra Kerberos storage account (SMB cannot prompt for MFA), or assuming Entra Kerberos cannot be used for cloud-only users (it supports both hybrid and cloud-only Entra users).</li>
+  <li>Trying to mount SMB from home without VPN: 445 is usually blocked.</li>
+</ol>
+</body></html>

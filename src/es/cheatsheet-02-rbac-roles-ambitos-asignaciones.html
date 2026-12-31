@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html><head><meta charset='utf-8'>
+<title>Cheatsheet AZ-104 — 02 · RBAC: roles integrados, ámbitos, herencia e interpretación de asignaciones</title>
+<link rel='stylesheet' href='../../styles/cheatsheet.css'>
+</head><body>
+<h1>Cheatsheet AZ-104 — 02 · RBAC: roles integrados, ámbitos, herencia e interpretación de asignaciones</h1>
+<h2>1. Las tres piezas de una asignación</h2>
+<table>
+  <colgroup>
+    <col style='width:10.07%'>
+    <col style='width:34.24%'>
+    <col style='width:55.68%'>
+  </colgroup>
+  <thead>
+    <tr><th>Pieza</th><th>Qué es</th><th>Detalles de examen</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Security principal</strong></td><td>Usuario, <strong>grupo</strong> (anidación transitiva), service principal o managed identity</td><td>Mejor asignar a grupos. Los guests también reciben roles. Un principal puede tener varias asignaciones a la vez</td></tr>
+    <tr><td><strong>Role definition</strong></td><td>Colección de permisos en JSON: <code>Actions</code>, <code>NotActions</code>, <code>DataActions</code>, <code>NotDataActions</code>, <code>AssignableScopes</code></td><td><code>NotActions</code> <strong>resta</strong> permisos dentro del mismo rol; <strong>no es una denegación</strong>: otro rol puede volver a conceder la acción</td></tr>
+    <tr><td><strong>Scope</strong></td><td>Management group → suscripción → resource group → recurso</td><td>Se <strong>hereda</strong> hacia abajo. Lo efectivo es la <strong>unión</strong> de todas las asignaciones (la más permisiva gana). Solo los <strong>deny assignments</strong> gestionados por el sistema (deployment stacks, managed apps, Blueprints legacy; no se crean directamente vía RBAC) prevalecen sobre todo rol RBAC incluido <code>Owner</code>, salvo los principals/acciones en <code>excludedPrincipals</code> / <code>excludedActions</code></td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Límites: <strong>5 000</strong> asignaciones por suscripción, <strong>500</strong> por management group, <strong>5 000</strong> roles personalizados por tenant.</li>
+  <li>Una asignación nueva puede tardar <strong>unos minutos</strong> en aplicarse (hasta 10, más si el token está en caché). Cada cambio queda en el <strong>Activity log</strong> (Microsoft.Authorization/roleAssignments/write).</li>
+  <li>RBAC gobierna el <strong>plano de control</strong> (<code>management.azure.com</code>). El plano de datos (blobs, colas, Key Vault en modo RBAC) exige roles con <strong>DataActions</strong>, o bien claves / SAS.</li>
+  <li>Opcionales: <strong>condición ABAC</strong> (roles de datos de blob y cola, y para delegar asignaciones de rol con el RBAC Administrator), descripción, y asignaciones <strong>elegibles</strong> con PIM para recursos de Azure (P2).</li>
+</ul>
+<h2>2. Roles integrados que hay que distinguir</h2>
+<table>
+  <colgroup>
+    <col style='width:22.16%'>
+    <col style='width:24.46%'>
+    <col style='width:34.68%'>
+    <col style='width:18.71%'>
+  </colgroup>
+  <thead>
+    <tr><th>Rol</th><th>Puede</th><th>No puede</th><th>Señal</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Owner</strong></td><td>Todo, incluido <strong>asignar roles</strong> y gestionar <strong>locks</strong></td><td>—</td><td>"full access including access management"</td></tr>
+    <tr><td><strong>Contributor</strong></td><td>Crear y gestionar cualquier recurso</td><td>Asignar roles, crear o borrar locks, elevar acceso (NotActions <code>Microsoft.Authorization/*/Write</code>)</td><td>"manage everything except access"</td></tr>
+    <tr><td><strong>Reader</strong></td><td>Ver recursos</td><td>Cambiar nada; tampoco <strong>listar claves</strong> de storage (es un POST)</td><td>"view only"</td></tr>
+    <tr><td><strong>User Access Administrator</strong></td><td>Gestionar acceso (asignaciones) y locks</td><td>Gestionar recursos</td><td>"manage user access to resources"</td></tr>
+    <tr><td><strong>Role Based Access Control Administrator</strong></td><td>Solo asignar roles; las <strong>condiciones ABAC de delegación</strong> opcionales restringen <em>qué roles</em> puede asignar (ej. bloquear <code>Owner</code>) y <em>a qué tipos de principal</em> (ej. solo <code>Groups</code>)</td><td>No puede gestionar recursos, locks, definiciones de roles personalizados ni Azure Policy</td><td>"assign roles, nothing else, least privilege"</td></tr>
+    <tr><td><strong>Virtual Machine Contributor</strong></td><td>Crear, arrancar, parar, redimensionar y borrar VMs y discos; crear NICs y unirlas a subredes</td><td>Crear VNets o NSGs, gestionar la cuenta de storage, asignar acceso, entrar en la VM</td><td>"manage VMs but not the network they connect to"</td></tr>
+    <tr><td><strong>Network Contributor</strong></td><td>Toda la red (VNet, NSG, LB, PIP)</td><td>Nada fuera de Microsoft.Network</td><td>"manage networking only"</td></tr>
+    <tr><td><strong>Storage Account Contributor</strong></td><td>Gestionar cuentas y <strong>listar claves</strong></td><td>Leer datos con identidad Entra</td><td>"manage storage accounts"</td></tr>
+    <tr><td><strong>Storage Blob Data Owner / Contributor / Reader</strong></td><td>Datos de blobs vía Entra (plano de datos)</td><td>Gestionar la cuenta</td><td>"access blobs with Entra ID"</td></tr>
+    <tr><td><strong>Storage Account Key Operator Service Role</strong></td><td>Listar y <strong>regenerar</strong> claves</td><td>Nada más</td><td>"rotate keys, least privilege"</td></tr>
+    <tr><td><strong>Security Admin / Security Reader</strong></td><td>Defender for Cloud, políticas de seguridad</td><td>Gestionar recursos</td><td>"security recommendations"</td></tr>
+    <tr><td><strong>Monitoring Contributor / Reader</strong> · <strong>Log Analytics Contributor / Reader</strong></td><td>Alertas, diagnostic settings, workspaces y consultas</td><td>Resto de recursos</td><td>"configure alerts", "query logs"</td></tr>
+    <tr><td><strong>Backup Contributor / Operator / Reader</strong></td><td>Gestionar backups en el vault (Operator: no borrar)</td><td>Crear el vault (Contributor sí)</td><td>"manage backups"</td></tr>
+    <tr><td><strong>Website Contributor</strong> · <strong>Web Plan Contributor</strong></td><td>Web apps · App Service plans</td><td>Lo otro</td><td>"manage the web app only"</td></tr>
+    <tr><td><strong>Key Vault Administrator</strong> · <strong>Key Vault Secrets User</strong></td><td>Todo el plano de datos de Key Vault (modo RBAC) · leer secretos</td><td>Gestionar el vault (control plane)</td><td>"read secrets, least privilege" → Secrets User</td></tr>
+    <tr><td><strong>Managed Identity Operator / Contributor</strong></td><td>Asignar una user-assigned MI a recursos · crearla</td><td>—</td><td>"assign the identity to the VM"</td></tr>
+    <tr><td><strong>Resource Policy Contributor</strong></td><td>Crear y asignar Azure Policy</td><td>Asignar roles</td><td>"manage policies"</td></tr>
+    <tr><td><strong>Management Group Contributor / Reader</strong></td><td>Gestionar o leer management groups</td><td>Recursos</td><td>"create management groups"</td></tr>
+    <tr><td><strong>Cost Management Reader / Contributor</strong> · <strong>Billing Reader</strong></td><td>Ver costes y presupuestos · crear presupuestos · facturas</td><td>Recursos</td><td>"auditors review costs"</td></tr>
+    <tr><td><strong>Tag Contributor</strong></td><td>Etiquetar cualquier recurso (vía CLI/PowerShell/API; en el portal solo en suscripciones)</td><td>Modificar el recurso</td><td>"add tags without modifying resources"</td></tr>
+    <tr><td><strong>Virtual Machine Administrator Login / User Login</strong></td><td>Iniciar sesión en la VM con Entra ID (admin / usuario)</td><td>Gestionar la VM (eso es VM Contributor)</td><td>"sign in to the VM with Entra credentials"</td></tr>
+  </tbody>
+</table>
+<p><strong>Administradores clásicos</strong> (Service Administrator, Co-Administrator) están <strong>retirados</strong> desde agosto de 2024: si aparecen en una pregunta, la respuesta correcta siempre es un rol RBAC.</p>
+<h2>3. Interpretar asignaciones</h2>
+<table>
+  <colgroup>
+    <col style='width:29.5%'>
+    <col style='width:38.27%'>
+    <col style='width:32.23%'>
+  </colgroup>
+  <thead>
+    <tr><th>Asignaciones</th><th>Resultado</th><th>Por qué</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Reader en la suscripción + Contributor en RG1</td><td>Contributor en RG1, Reader en el resto</td><td>Unión; el ámbito más concreto no "rebaja", suma</td></tr>
+    <tr><td>Owner en el management group (por grupo) + Reader explícito en la suscripción</td><td><strong>Owner</strong> en toda la suscripción</td><td>No existe el concepto de "asignación más restrictiva"; solo deny assignments restan</td></tr>
+    <tr><td>Contributor en la suscripción</td><td>Crea todo, pero <strong>no</strong> asigna roles ni crea locks</td><td>NotActions de Microsoft.Authorization</td></tr>
+    <tr><td>Reader en una cuenta de storage</td><td>Ve la cuenta; no ve claves ni blobs</td><td>listKeys es una acción; los blobs son plano de datos</td></tr>
+    <tr><td>Owner en la suscripción, portal con "Switch to Entra ID user account"</td><td>No lee blobs; sí con "Access key"</td><td>Owner no tiene DataActions</td></tr>
+    <tr><td>Virtual Machine Contributor en RG1</td><td>Arranca, para, borra y redimensiona VMs; no crea VNet ni NSG</td><td>Microsoft.Network solo parcial (NIC, join a subred, LB)</td></tr>
+    <tr><td>Rol personalizado con AssignableScopes = RG1</td><td>Solo asignable en RG1 o sus recursos</td><td>Fuera del ámbito no aparece en la lista</td></tr>
+    <tr><td>Recurso movido a otro RG o suscripción</td><td>Las asignaciones <strong>en el recurso</strong> se pierden (huérfanas)</td><td>Hay que recrearlas tras el move</td></tr>
+    <tr><td>Deny assignment (deployment stack / managed app / Blueprint legacy)</td><td>Bloquea todo rol RBAC incluido <code>Owner</code>, salvo <code>excludedPrincipals</code> / <code>excludedActions</code> explícitos</td><td>Solo gestionado por el sistema (no se crea directamente vía RBAC); única forma de restar</td></tr>
+    <tr><td>Usuario con rol asignado pero "Authorization failed"</td><td>Esperar propagación, revisar ámbito/NotActions/DataActions, PIM sin activar, deny assignment</td><td>Lista de comprobación del examen</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>Comprobar acceso:</strong> Access control (IAM) → <strong>Check access</strong> (qué tiene un usuario / grupo / MI en ese ámbito, incluidas herencias) y <strong>View my access</strong>. En CLI: <code>az role assignment list --assignee ana@contoso.com --all --include-inherited --include-groups</code>; en PowerShell: <code>Get-AzRoleAssignment -SignInName ana@contoso.com -ExpandPrincipalGroups</code>.</li>
+  <li><strong>Quién puede asignar roles:</strong> Owner, User Access Administrator, Role Based Access Control Administrator; y un Global Administrator <strong>solo después de elevarse</strong> (sección 5).</li>
+</ul>
+<h2>4. Roles personalizados</h2>
+<pre>{
+  "Name": "VM Operator",
+  "IsCustom": true,
+  "Description": "Arrancar, parar y reiniciar VMs sin poder borrarlas",
+  "Actions": [
+    "Microsoft.Compute/virtualMachines/read",
+    "Microsoft.Compute/virtualMachines/start/action",
+    "Microsoft.Compute/virtualMachines/restart/action",
+    "Microsoft.Compute/virtualMachines/deallocate/action",
+    "Microsoft.Resources/subscriptions/resourceGroups/read"
+  ],
+  "NotActions": [],
+  "DataActions": [],
+  "NotDataActions": [],
+  "AssignableScopes": [ "/subscriptions/&lt;sub-id-1&gt;", "/subscriptions/&lt;sub-id-2&gt;/resourceGroups/RG1" ]
+}</pre>
+<ul>
+  <li>Se crean en el portal (IAM → Add → <strong>Add custom role</strong>: desde cero, <strong>clonando</strong> un rol o pegando JSON), con <code>New-AzRoleDefinition -InputFile role.json</code> o <code>az role definition create --role-definition role.json</code>. Actualizar: <code>Set-AzRoleDefinition</code> / <code>az role definition update</code>. No se puede borrar mientras tenga asignaciones.</li>
+  <li><strong>AssignableScopes:</strong> admite 4 ámbitos válidos — como máximo <strong>un</strong> management group, suscripciones, resource groups o recursos individuales (válido en JSON/CLI/PowerShell aunque no recomendado); <strong>nunca</strong> la raíz <code>"/"</code>. Un rol con <code>DataActions</code> no se puede asignar en un management group. Comodines (<code>Microsoft.Compute/*/read</code>) válidos.</li>
+  <li>Para descubrir operaciones: <code>Get-AzProviderOperation "Microsoft.Compute/virtualMachines/*"</code> o <code>az provider operation show --namespace Microsoft.Compute</code>. Para partir de un rol integrado: <code>Get-AzRoleDefinition "Virtual Machine Contributor"</code> y exportar a JSON.</li>
+  <li>Caso típico: "el equipo debe poder reiniciar VMs pero no borrarlas ni crearlas" → rol personalizado (ningún integrado encaja). "Mínimo esfuerzo" + un integrado que encaje → integrado.</li>
+</ul>
+<h2>5. Roles de Entra ID, roles de Azure y elevación</h2>
+<table>
+  <colgroup>
+    <col style='width:8.49%'>
+    <col style='width:48.35%'>
+    <col style='width:43.17%'>
+  </colgroup>
+  <thead>
+    <tr><th></th><th>Roles de Microsoft Entra ID</th><th>Roles de Azure (RBAC)</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Ámbito</td><td>Tenant: usuarios, grupos, apps, licencias</td><td>Recursos: management group, suscripción, RG, recurso</td></tr>
+    <tr><td>Ejemplos</td><td>Global Administrator, User Administrator, Groups Administrator</td><td>Owner, Contributor, Reader, UAA</td></tr>
+    <tr><td>Dónde</td><td>Entra ID → Roles and administrators</td><td>Access control (IAM) en cada ámbito</td></tr>
+    <tr><td>Relación</td><td><strong>Un Global Administrator no es Owner</strong> de nada en Azure</td><td>Un Owner de suscripción no gestiona usuarios en Entra</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>Elevate access:</strong> Entra ID → Properties → "Access management for Azure resources" = <strong>Yes</strong> (solo un Global Administrator puede). Obtiene <strong>User Access Administrator en el ámbito raíz</strong> <strong><code>/</code></strong>, con el que puede asignarse Owner en el Tenant Root Group, ver todas las suscripciones o recuperar una suscripción huérfana. Buenas prácticas: <strong>quitar la elevación después</strong> (volver a poner el toggle en No en el portal, o borrar la asignación UAA en <code>"/"</code> vía CLI/PowerShell). Queda en el Activity log como <code>Microsoft.Authorization/elevateAccess/action</code>.</li>
+  <li>Los roles de Entra y de Azure se pueden combinar en la misma persona, pero se asignan en sitios distintos y ninguno implica al otro.</li>
+</ul>
+<h2>6. Comandos que caen</h2>
+<table>
+  <colgroup>
+    <col style='width:12.09%'>
+    <col style='width:40.0%'>
+    <col style='width:47.91%'>
+  </colgroup>
+  <thead>
+    <tr><th>Tarea</th><th>PowerShell (Az)</th><th>Azure CLI</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Asignar rol</td><td><code>New-AzRoleAssignment -SignInName ana@contoso.com -RoleDefinitionName Contributor -ResourceGroupName RG1</code> · a un grupo: <code>-ObjectId &lt;id&gt; -Scope /subscriptions/&lt;id&gt;</code></td><td><code>az role assignment create --assignee ana@contoso.com --role Contributor --resource-group RG1</code> · <code>--scope /subscriptions/&lt;id&gt;</code></td></tr>
+    <tr><td>Listar</td><td><code>Get-AzRoleAssignment -ResourceGroupName RG1</code> · <code>-SignInName ana@contoso.com -ExpandPrincipalGroups</code></td><td><code>az role assignment list --resource-group RG1 --include-inherited</code> · <code>az role assignment list --assignee ana@contoso.com --all --include-inherited --include-groups</code></td></tr>
+    <tr><td>Quitar</td><td><code>Remove-AzRoleAssignment -SignInName ... -RoleDefinitionName ... -ResourceGroupName RG1</code></td><td><code>az role assignment delete --assignee ... --role ... --resource-group RG1</code></td></tr>
+    <tr><td>Ver un rol</td><td><code>Get-AzRoleDefinition "Virtual Machine Contributor"</code> · <code>(Get-AzRoleDefinition Contributor).NotActions</code></td><td><code>az role definition list --name "Virtual Machine Contributor"</code></td></tr>
+    <tr><td>Rol personalizado</td><td><code>New-AzRoleDefinition -InputFile role.json</code> · <code>Set-AzRoleDefinition -InputFile role.json</code></td><td><code>az role definition create --role-definition role.json</code> · <code>az role definition update ...</code></td></tr>
+    <tr><td>Operaciones de un proveedor</td><td><code>Get-AzProviderOperation "Microsoft.Storage/*"</code></td><td><code>az provider operation show --namespace Microsoft.Storage</code></td></tr>
+    <tr><td>Elevar acceso (GA)</td><td>Portal: Entra ID → Properties → toggle</td><td><code>az rest --method post --url "/providers/Microsoft.Authorization/elevateAccess?api-version=2016-07-01"</code></td></tr>
+    <tr><td>Quitar la elevación</td><td><code>Remove-AzRoleAssignment -SignInName ga@contoso.com -RoleDefinitionName "User Access Administrator" -Scope "/"</code></td><td><code>az role assignment delete --assignee ga@contoso.com --role "User Access Administrator" --scope "/"</code></td></tr>
+  </tbody>
+</table>
+<h2>7. Árbol de decisión</h2>
+<pre>¿Qué pide el enunciado?
+├─ Gestionar todo menos el acceso ..................................... Contributor
+├─ Gestionar acceso sin tocar recursos ................................ User Access Administrator
+├─ Solo asignar roles, mínimo privilegio .............................. Role Based Access Control Administrator
+├─ Gestionar VMs sin tocar la red ..................................... Virtual Machine Contributor
+├─ Leer blobs con identidad Entra ..................................... Storage Blob Data Reader
+├─ Rotar claves de storage y nada más ................................. Storage Account Key Operator Service Role
+├─ Ver costes sin ver recursos ........................................ Cost Management Reader (o Billing Reader)
+├─ Reiniciar VMs pero no borrarlas (ningún integrado encaja) .......... Rol personalizado
+├─ Mismo rol en muchas suscripciones .................................. Asignar en el management group
+├─ Global Admin que no ve las suscripciones ........................... Elevate access → UAA en "/"
+├─ Usuario con rol y aun así "Authorization failed" ................... Propagación / ámbito / DataActions / deny assignment
+└─ Saber qué permisos tiene alguien en un recurso ..................... IAM → Check access</pre>
+<h2>8. Señales → respuesta</h2>
+<table>
+  <colgroup>
+    <col style='width:48.2%'>
+    <col style='width:51.8%'>
+  </colgroup>
+  <thead>
+    <tr><th>Enunciado</th><th>Respuesta</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>"least privilege", "manage VMs, cannot modify the virtual network"</td><td>Virtual Machine Contributor</td></tr>
+    <tr><td>"create and manage all resources, cannot grant access"</td><td>Contributor</td></tr>
+    <tr><td>"grant access to others, must not manage resources"</td><td>User Access Administrator</td></tr>
+    <tr><td>"delegate role assignments only"</td><td>Role Based Access Control Administrator</td></tr>
+    <tr><td>"read blob data using Microsoft Entra ID"</td><td>Storage Blob Data Reader</td></tr>
+    <tr><td>"Owner cannot see blobs in the portal"</td><td>Cambiar a autenticación con clave, o añadir Storage Blob Data Reader</td></tr>
+    <tr><td>"Reader cannot view the storage account keys"</td><td>Correcto: listKeys requiere Contributor o Storage Account Key Operator</td></tr>
+    <tr><td>"same permissions on 20 subscriptions, minimal effort"</td><td>Una asignación en el management group</td></tr>
+    <tr><td>"user has Reader on subscription and Contributor on RG"</td><td>Contributor en el RG, Reader fuera</td></tr>
+    <tr><td>"role assignment missing after moving the resource"</td><td>Las asignaciones a nivel de recurso no se mueven: recrearlas</td></tr>
+    <tr><td>"custom role cannot be assigned at management group"</td><td>Contiene DataActions, o el MG no está en AssignableScopes</td></tr>
+    <tr><td>"cannot delete the custom role"</td><td>Quitar primero sus asignaciones</td></tr>
+    <tr><td>"Global Administrator must manage all subscriptions"</td><td>Elevate access (toggle) → User Access Administrator en raíz</td></tr>
+    <tr><td>"Co-Administrator", "Service Administrator"</td><td>Roles clásicos retirados: usar Owner / Contributor</td></tr>
+    <tr><td>"which role assignments does the user have"</td><td>IAM → Check access / <code>az role assignment list --assignee ana@contoso.com --all --include-inherited --include-groups</code></td></tr>
+    <tr><td>"sign in to Windows VM with Entra credentials as admin"</td><td>Virtual Machine Administrator Login (+ extensión AADLoginForWindows)</td></tr>
+    <tr><td>"temporary / just-in-time Owner on a subscription"</td><td>PIM para recursos de Azure (asignación elegible, P2)</td></tr>
+  </tbody>
+</table>
+<h2>9. Errores a evitar</h2>
+<ol>
+  <li>Creer que una asignación más restrictiva en un ámbito inferior "rebaja" permisos: los permisos <strong>se suman</strong>; solo los deny assignments restan.</li>
+  <li>Confundir Global Administrator con Owner: sin elevate access, un GA no ve suscripciones.</li>
+  <li>Dar Owner cuando basta Contributor, o Contributor cuando basta un rol de servicio (VM Contributor, Network Contributor).</li>
+  <li>Esperar que Reader u Owner lean blobs con Entra ID: eso son DataActions (Storage Blob Data *).</li>
+  <li>Poner la raíz <code>/</code> o varios management groups en AssignableScopes de un rol personalizado.</li>
+  <li>Olvidar que al mover un recurso se pierden sus asignaciones de rol a nivel de recurso.</li>
+  <li>Elegir Co-Administrator o Service Administrator: ya no existen.</li>
+  <li>Intentar borrar un rol personalizado con asignaciones activas, o asignar un rol con DataActions en un management group.</li>
+  <li>Dejar la elevación de acceso activa después de usarla.</li>
+</ol>
+</body></html>

@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html><head><meta charset='utf-8'>
+<title>Cheatsheet AZ-104 — Commands: equivalent Azure CLI and PowerShell, Cloud Shell and exam tricks</title>
+<link rel='stylesheet' href='../../styles/cheatsheet.css'>
+</head><body>
+<h1>Cheatsheet AZ-104 — Commands: equivalent Azure CLI and PowerShell, Cloud Shell and exam tricks</h1>
+<h2>1. Tools and session</h2>
+<table>
+  <colgroup>
+    <col style='width:11.65%'>
+    <col style='width:35.83%'>
+    <col style='width:52.52%'>
+  </colgroup>
+  <thead>
+    <tr><th>Tool</th><th>What it is</th><th>Exam details</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Azure portal</strong></td><td>GUI; every resource has <strong>Automation options</strong> (export template) and built-in <strong>Cloud Shell</strong></td><td>The answer when "minimize administrative effort" refers to a one-off action</td></tr>
+    <tr><td><strong>Azure CLI</strong> (<code>az</code>)</td><td>Cross-platform (Windows, macOS, Linux, Docker); syntax <code>az &lt;group&gt; &lt;subgroup&gt; &lt;verb&gt; --options</code>; output <code>-o json</code> (default), <code>-o table</code>, <code>-o tsv</code>; <strong>JMESPath</strong> filter with <code>--query</code></td><td><code>az login</code> (<code>--use-device-code</code>, <code>--identity</code> on a VM) · <code>az account list -o table</code> · <code>az account set -s "Prod"</code> · <code>az account show</code> · <code>az configure --defaults group=RG1 location=westeurope</code> · <code>az upgrade</code> · <code>az find "vm create"</code> · <code>az interactive</code> · <code>az &lt;cmd&gt; --help</code></td></tr>
+    <tr><td><strong>Azure PowerShell</strong> (<strong>Az</strong> module)</td><td><code>Verb-AzNoun</code> cmdlets; objects through the pipeline; PowerShell 7 on any OS</td><td><code>Install-Module Az -Scope CurrentUser</code> · <code>Update-Module Az</code> · <code>Connect-AzAccount</code> (<code>-UseDeviceAuthentication</code>, <code>-Identity</code>, <code>-Tenant</code>) · <code>Get-AzSubscription</code> · <code>Set-AzContext -Subscription "Prod"</code> · <code>Get-AzContext</code> · <code>Get-Command -Module Az.Compute -Verb Get</code> · <code>Get-Help New-AzVM -Examples</code></td></tr>
+    <tr><td><strong>Cloud Shell</strong></td><td>Bash or PowerShell in the browser (portal, <code>shell.azure.com</code>, mobile app, Windows Terminal, VS Code) with Az CLI, Az PowerShell, Bicep, Terraform, kubectl, git, editor (<code>code</code>); already authenticated</td><td>Runs in <strong>ephemeral mode with NO storage account by default</strong> (files lost on exit), OR mounts an Azure Files share (<code>clouddrive</code>, 5 GB image) to persist <code>$HOME</code> across sessions; closes after <strong>20 min</strong> idle; 20 concurrent users per tenant; share region is fixed</td></tr>
+    <tr><td><strong>Retired modules</strong></td><td><strong>AzureRM</strong> (→ Az), <strong>AzureAD</strong> and <strong>MSOnline</strong> (→ <strong>Microsoft Graph PowerShell</strong>: <code>Connect-MgGraph</code>, <code>New-MgUser</code>, <code>Get-MgGroup</code>...)</td><td>Older questions show <code>New-AzureRmVM</code>, <code>New-AzureADUser</code>, <code>New-MsolUser</code>: the modern answer is Az / Graph</td></tr>
+    <tr><td><strong>Others</strong></td><td><code>az rest</code> / <code>Invoke-AzRestMethod</code> (REST API without SDK), SDKs, Azure Mobile app, Terraform, Bicep</td><td>"automate with code" → ARM / Bicep (cheatsheet 07)</td></tr>
+  </tbody>
+</table>
+<h2>2. Syntax that shows up: JMESPath, pipeline and parameters</h2>
+<pre>az vm list -o table                                           # basic columns
+az vm list -d --query "[?powerState=='VM running'].{Name:name, RG:resourceGroup}" -o table
+az vm list --query "[?location=='westeurope'].name" -o tsv    # flat list
+az storage account list --query "[?sku.name=='Standard_LRS'] | length(@)"
+az network nic show -g RG1 -n nic1 --query "ipConfigurations[0].privateIPAddress" -o tsv
+az group list --query "[].{name:name, loc:location}" --output table
+az vm create ... --no-wait                                    # do not wait; az vm wait --created</pre>
+<pre>Get-AzVM -Status | Where-Object { $_.PowerState -eq "VM running" } | Select-Object Name, ResourceGroupName
+Get-AzVM | Where-Object Location -eq "westeurope" |
+    ForEach-Object { Stop-AzVM -Name $_.Name -ResourceGroupName $_.ResourceGroupName -Force -AsJob }
+Get-AzResource -Tag @{Env="Prod"} | Select-Object Name, ResourceType
+(Get-AzStorageAccount -ResourceGroupName RG1 -Name st1).PrimaryEndpoints.Blob
+Get-AzRoleDefinition Contributor | ConvertTo-Json -Depth 5
+Get-AzVM -ResourceGroupName RG1 -Name vm1 | Format-List *        # show all properties</pre>
+<ul>
+  <li>Conventions: CLI <code>-g</code> = <code>--resource-group</code>, <code>-n</code> = <code>--name</code>, <code>-l</code> = <code>--location</code>, <code>--ids</code> accepts resource IDs, <code>--yes</code> / <code>-y</code> no confirmation, <code>--no-wait</code> asynchronous, inline JSON in <strong>single quotes</strong> in Bash (and escaped in PowerShell / cmd) or <code>@file.json</code> · PowerShell <code>- ResourceGroupName</code>, <code>-Name</code>, <code>-Location</code>, <code>-Force</code> no confirmation, <code>-AsJob</code> in the background (<code>Get-Job</code>, <code>Receive-Job</code>), <code>-WhatIf</code> simulates, <code>-Confirm</code>, <code>@params</code> splatting.</li>
+  <li><code>New-</code> creates · <code>Set-</code> replaces / configures · <code>Update-</code> changes specific properties (<code>Update-AzVM</code>, <code>Update-AzTag</code>) · <code>Get-</code> reads · <code>Remove-</code>deletes · <code>Add-</code> adds to a collection (<code>Add-AzVMDataDisk</code>) · <code>Start-</code> / <code>Stop-</code> / <code>Restart-</code>.</li>
+</ul>
+<h2>3. Identity, RBAC and governance</h2>
+<table>
+  <colgroup>
+    <col style='width:11.22%'>
+    <col style='width:47.63%'>
+    <col style='width:41.15%'>
+  </colgroup>
+  <thead>
+    <tr><th>Task</th><th>Azure CLI</th><th>PowerShell</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Entra users and groups</td><td><code>az ad user create --display-name Ana --user-principal-name ana@contoso.com --password ...</code> · <code>az ad group create --display-name g1 --mail-nickname g1</code> · <code>az ad group member add --group g1 --member-id &lt;id&gt;</code> · <code>az ad user list --filter "startswith(displayName,'A')"</code></td><td><code>New-MgUser</code> · <code>New-MgGroup -DisplayName g1 -MailNickname g1 -SecurityEnabled:$true -MailEnabled:$false</code> · <code>New-MgGroupMember -GroupId &lt;id&gt; -DirectoryObjectId &lt;id&gt;</code> · <code>New-MgInvitation</code> · Az: <code>New-AzADUser</code>, <code>New-AzADGroup</code>, <code>Add-AzADGroupMember</code></td></tr>
+    <tr><td>Licenses and managed identities</td><td><code>az rest</code> (licenses) · <code>az identity create -g RG1 -n mi1</code> · <code>az vm identity assign -g RG1 -n vm1 [--identities mi1]</code></td><td><code>Set-MgUserLicense</code> · <code>New-AzUserAssignedIdentity</code> · <code>Update-AzVM -IdentityType SystemAssigned</code></td></tr>
+    <tr><td>RBAC</td><td><code>az role assignment create --assignee ana@contoso.com --role Contributor --resource-group RG1</code> · <code>az role assignment list --assignee ana@contoso.com --all</code> · <code>az role definition create --role-definition role.json</code></td><td><code>New-AzRoleAssignment -SignInName ana@contoso.com - RoleDefinitionName Contributor -ResourceGroupName RG1</code> · <code>Get-AzRoleAssignment -SignInName ... - ExpandPrincipalGroups</code> · <code>New-AzRoleDefinition -InputFile role.json</code></td></tr>
+    <tr><td>Subscriptions and MGs</td><td><code>az account management-group create -n mg1 --display-name "MG 1"</code> · <code>az account management-group subscription add -n mg1 --subscription &lt;id&gt;</code> · <code>az provider register --namespace Microsoft.Compute</code></td><td><code>New-AzManagementGroup -GroupName mg1</code> · <code>New-AzManagementGroupSubscription -GroupName mg1 - SubscriptionId &lt;id&gt;</code> · <code>Register-AzResourceProvider - ProviderNamespace Microsoft.Compute</code></td></tr>
+    <tr><td>Resource groups</td><td><code>az group create -n RG1 -l westeurope --tags Env=Prod</code> · <code>az group delete -n RG1 --yes --no-wait</code> · <code>az group list --tag Env=Prod</code> · <code>az group exists -n RG1</code></td><td><code>New-AzResourceGroup -Name RG1 -Location westeurope -Tag @{Env="Prod"}</code> · <code>Remove-AzResourceGroup -Name RG1 -Force - AsJob</code> · <code>Get-AzResourceGroup -Tag @{Env="Prod"}</code></td></tr>
+    <tr><td>Tags</td><td><code>az tag update --resource-id &lt;id&gt; --operation Merge --tags Owner=Ana</code> · <code>az resource tag --tags Env=Prod --ids &lt;id&gt;</code> · <code>az resource list --tag Env=Prod</code></td><td><code>Update-AzTag -ResourceId &lt;id&gt; -Tag @{Owner="Ana"} - Operation Merge</code> · <code>Set-AzResourceGroup -Name RG1 -Tag @{...}</code> · <code>Get-AzResource -Tag @{Env="Prod"}</code></td></tr>
+    <tr><td>Locks</td><td><code>az lock create -n L1 --lock-type CanNotDelete -g RG1 [--resource-name vm1 --resource-type Microsoft.Compute/virtualMachines]</code> · <code>az lock list</code> · <code>az lock delete</code></td><td><code>New-AzResourceLock -LockLevel CanNotDelete -LockName L1 - ResourceGroupName RG1 [-ResourceName vm1 -ResourceType ...]</code> · <code>Get-AzResourceLock</code> · <code>Remove-AzResourceLock -LockId &lt;id&gt;</code></td></tr>
+    <tr><td>Policy</td><td><code>az policy assignment create -n loc --policy &lt;id or name&gt; --scope &lt;id&gt; --params '{...}'</code> · <code>az policy state list --filter "complianceState eq 'NonCompliant'"</code> · <code>az policy remediation create</code></td><td><code>New-AzPolicyAssignment -Name loc -PolicyDefinition $def - Scope &lt;id&gt; -PolicyParameterObject @{...}</code> · <code>Get-AzPolicyState -Filter "ComplianceState eq 'NonCompliant'"</code> · <code>Start-AzPolicyRemediation</code></td></tr>
+    <tr><td>Move resources</td><td><code>az resource move --destination-group RG2 --ids &lt;id1&gt; &lt;id2&gt; [--destination-subscription-id &lt;id&gt;]</code></td><td><code>Move-AzResource -DestinationResourceGroupName RG2 - ResourceId &lt;id1&gt;,&lt;id2&gt;</code></td></tr>
+    <tr><td>Budget</td><td><code>az consumption budget create --amount 500 --budget-name b1 --category cost --time-grain monthly --start-date ... --end-date ...</code></td><td><code>New-AzConsumptionBudget -Amount 500 -Name b1 -Category Cost -TimeGrain Monthly -StartDate ...</code></td></tr>
+  </tbody>
+</table>
+<h2>4. Templates and deployments</h2>
+<table>
+  <colgroup>
+    <col style='width:11.37%'>
+    <col style='width:37.84%'>
+    <col style='width:50.79%'>
+  </colgroup>
+  <thead>
+    <tr><th>Task</th><th>Azure CLI</th><th>PowerShell</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Deploy to RG</td><td><code>az deployment group create -g RG1 --template-file main.bicep --parameters main.bicepparam [--mode Complete] [--what-if]</code></td><td><code>New-AzResourceGroupDeployment -ResourceGroupName RG1 -TemplateFile main.bicep -TemplateParameterFile main.bicepparam</code> (or <code>main.parameters.json</code>) <code>[-Mode Complete] [-WhatIf]</code></td></tr>
+    <tr><td>Subscription / MG</td><td><code>az deployment sub create -l westeurope --template-file main.bicep</code> · <code>az deployment mg create -m mg1 -l westeurope ...</code></td><td><code>New-AzSubscriptionDeployment -Location westeurope -TemplateFile main.bicep</code> · <code>New-AzManagementGroupDeployment</code></td></tr>
+    <tr><td>Validate, history, export</td><td><code>az deployment group validate</code> · <code>az deployment group list -g RG1 -o table</code> · <code>az group export -n RG1</code> · <code>az deployment group export -g RG1 -n d1</code></td><td><code>Test-AzResourceGroupDeployment</code> · <code>Get-AzResourceGroupDeployment</code> · <code>Export-AzResourceGroup -ResourceGroupName RG1 -Path .</code> · <code>Save-AzResourceGroupDeploymentTemplate</code></td></tr>
+    <tr><td>Bicep, template specs &amp; stacks</td><td><code>az bicep build / decompile / upgrade</code> · <code>az ts create -n ts1 --version 1.0 -g RG1 -l westeurope --template-file main.bicep</code> · <code>az stack group create -n stck1 -g RG1 --template-file main.bicep --action-on-unmanage deleteResources --deny-settings-mode denyWriteAndDelete</code></td><td><code>bicep build</code> · <code>New-AzTemplateSpec -Name ts1 -Version 1.0 -ResourceGroupName RG1 -Location westeurope -TemplateFile main.bicep</code> · <code>New-AzResourceGroupDeploymentStack -Name stck1 -ResourceGroupName RG1 -TemplateFile main.bicep -ActionOnUnmanage DeleteResources -DenySettingsMode DenyWriteAndDelete</code></td></tr>
+  </tbody>
+</table>
+<h2>5. Storage</h2>
+<table>
+  <colgroup>
+    <col style='width:8.35%'>
+    <col style='width:45.47%'>
+    <col style='width:46.19%'>
+  </colgroup>
+  <thead>
+    <tr><th>Task</th><th>Azure CLI</th><th>PowerShell</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Account</td><td><code>az storage account create -n st1 -g RG1 -l westeurope --sku Standard_GRS --kind StorageV2 --access-tier Hot --min-tls-version TLS1_2 --allow-blob-public-access false</code> · <code>az storage account update --sku Standard_ZRS</code> · <code>az storage account show -n st1 --query primaryEndpoints</code></td><td><code>New-AzStorageAccount -ResourceGroupName RG1 -Name st1 -Location westeurope -SkuName Standard_GRS -Kind StorageV2 -AccessTier Hot -MinimumTlsVersion TLS1_2</code> · <code>Set-AzStorageAccount ... -SkuName Standard_ZRS</code></td></tr>
+    <tr><td>Keys and SAS</td><td><code>az storage account keys list -n st1</code> · <code>az storage account keys renew --key primary</code> · <code>az storage account generate-sas --services b --resource-types sco --permissions rl --expiry ... --https-only</code> · <code>az storage container generate-sas --account-name st1 -n c1 --permissions r --expiry ... --auth-mode login --as-user</code></td><td><code>Get-AzStorageAccountKey</code> · <code>New-AzStorageAccountKey -KeyName key1</code> · <code>New-AzStorageAccountSASToken -Service Blob -ResourceType Service,Container,Object -Permission rl -ExpiryTime ...</code> · <code>New-AzStorageContainerSASToken</code> · <code>New-AzStorageContainerStoredAccessPolicy</code></td></tr>
+    <tr><td>Firewall</td><td><code>az storage account update --default-action Deny --bypass AzureServices</code> · <code>az storage account network-rule add --vnet-name vnet1 --subnet sub1</code> · <code>--ip-address 203.0.113.0/24</code></td><td><code>Update-AzStorageAccountNetworkRuleSet -DefaultAction Deny - Bypass AzureServices</code> · <code>Add-AzStorageAccountNetworkRule - VirtualNetworkResourceId &lt;id&gt;</code> · <code>-IPAddressOrRange ...</code></td></tr>
+    <tr><td>Blobs</td><td><code>az storage container create -n c1 --account-name st1 --auth-mode login [--public-access blob]</code> · <code>az storage blob upload -f a.pdf -c c1 -n a.pdf --tier Cool</code> · <code>az storage blob set-tier --tier Archive</code> · <code>az storage blob undelete</code> · <code>az storage blob list</code> · <code>az storage blob download</code> · <code>az storage blob copy start</code></td><td><code>$ctx = New-AzStorageContext -StorageAccountName st1 - UseConnectedAccount</code> · <code>New-AzStorageContainer -Name c1 -Context $ctx -Permission Blob</code> · <code>Set-AzStorageBlobContent -File a.pdf - Container c1 -StandardBlobTier Cool -Context $ctx</code> · <code>Get-AzStorageBlob</code> · <code>Get-AzStorageBlobContent</code> · <code>Start-AzStorageBlobCopy</code></td></tr>
+    <tr><td>Protection and lifecycle</td><td><code>az storage account blob-service-properties update --enable-delete-retention true --delete-retention-days 14 --enable-versioning true --enable-container-delete-retention true</code> · <code>az storage account management-policy create --policy @policy.json</code></td><td><code>Enable-AzStorageBlobDeleteRetentionPolicy -RetentionDays 14</code> · <code>Enable-AzStorageContainerDeleteRetentionPolicy</code> · <code>Update-AzStorageBlobServiceProperty -IsVersioningEnabled $true</code> · <code>Set-AzStorageAccountManagementPolicy</code></td></tr>
+    <tr><td>Files</td><td><code>az storage share-rm create --storage-account st1 -n share1 --quota 1024 --enabled-protocols SMB</code> · <code>az storage file upload -s share1 --source f.txt</code> · <code>az storage share-rm snapshot</code> · <code>az storage account file-service-properties update --enable-delete-retention true --delete-retention-days 14</code></td><td><code>New-AzRmStorageShare -ResourceGroupName RG1 -StorageAccountName st1 -Name share1 -QuotaGiB 1024</code> · <code>Set-AzStorageFileContent</code> · <code>New-AzRmStorageShare -Snapshot</code> · <code>Update-AzStorageFileServiceProperty -EnableShareDeleteRetentionPolicy $true -ShareRetentionDays 14</code></td></tr>
+    <tr><td>AzCopy</td><td><code>azcopy login</code> · <code>azcopy copy "C:\d" "https://st1.blob.core.windows.net/c1?&lt;SAS&gt;" --recursive</code> · <code>azcopy sync ... --delete-destination=true</code> · <code>azcopy jobs resume &lt;id&gt;</code></td><td>Same (it is a separate tool)</td></tr>
+  </tbody>
+</table>
+<h2>6. Compute</h2>
+<table>
+  <colgroup>
+    <col style='width:8.63%'>
+    <col style='width:52.66%'>
+    <col style='width:38.71%'>
+  </colgroup>
+  <thead>
+    <tr><th>Task</th><th>Azure CLI</th><th>PowerShell</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>VM</td><td><code>az vm create -g RG1 -n vm1 --image Ubuntu2204 --size Standard_D2s_v5 --admin-username azureuser --generate-ssh-keys --zone 1 --vnet-name vnet1 --subnet sub1 --public-ip-address "" --nsg-rule NONE</code> · <code>az vm list -d -o table</code> · <code>az vm show -g RG1 -n vm1 -d --query publicIps</code></td><td><code>New-AzVM -ResourceGroupName RG1 -Name vm1 -Location westeurope -Image Win2022Datacenter -Size Standard_D2s_v5 -Credential (Get-Credential) -Zone 1 -VirtualNetworkName vnet1 -SubnetName sub1</code> · <code>Get-AzVM - Status</code> · <code>Get-AzPublicIpAddress</code></td></tr>
+    <tr><td>Lifecycle</td><td><code>az vm start / stop / deallocate / restart / redeploy / delete -g RG1 -n vm1</code> · <code>az vm resize --size Standard_D4s_v5</code> · <code>az vm list-vm-resize-options</code></td><td><code>Start-AzVM</code> · <code>Stop-AzVM -Force</code> (deallocates) · <code>Stop-AzVM - StayProvisioned</code> · <code>Restart-AzVM</code> · <code>Set-AzVM -Redeploy</code> · <code>$vm.HardwareProfile.VmSize = ...; Update-AzVM</code></td></tr>
+    <tr><td>Disks</td><td><code>az vm disk attach -g RG1 --vm-name vm1 --name d1 --new --size-gb 256 --sku Premium_LRS</code> · <code>az vm disk detach</code> · <code>az disk update -n d1 --size-gb 512</code> · <code>az snapshot create -g RG1 -n snap1 --source d1</code> · <code>az disk create --source snap1</code></td><td><code>Add-AzVMDataDisk -VM $vm -Name d1 -Lun 0 - CreateOption Empty -DiskSizeInGB 256 - StorageAccountType Premium_LRS; Update-AzVM</code> · <code>Remove-AzVMDataDisk</code> · <code>Update-AzDisk -ResourceGroupName RG1 - DiskName d1 -DiskUpdate (New-AzDiskUpdateConfig - DiskSizeGB 512)</code> · <code>New-AzSnapshot</code> · <code>New-AzDisk</code></td></tr>
+    <tr><td>Extensions and commands</td><td><code>az vm extension set -g RG1 --vm-name vm1 --name CustomScriptExtension --publisher Microsoft.Compute --settings '{...}'</code> · <code>az vm run-command invoke - -command-id RunPowerShellScript --scripts "..."</code> · <code>az vm user update -u azureuser -p &lt;pwd&gt;</code> · <code>az vm boot-diagnostics enable</code></td><td><code>Set-AzVMCustomScriptExtension -FileUri ... -Run install.ps1 -Name cse ...</code> · <code>Invoke-AzVMRunCommand - CommandId RunPowerShellScript -ScriptPath fix.ps1</code> · <code>Set-AzVMAccessExtension</code> · <code>Set-AzVMBootDiagnostic - Enable</code></td></tr>
+    <tr><td>Availability set, images</td><td><code>az vm availability-set create -n as1 -g RG1 --platform-fault-domain-count 2 --platform-update-domain-count 5</code> · <code>az vm generalize</code> · <code>az sig image-version create</code></td><td><code>New-AzAvailabilitySet -Sku Aligned - PlatformFaultDomainCount 2 -PlatformUpdateDomainCount 5</code> · <code>Set-AzVm -Generalized</code> · <code>New-AzGalleryImageVersion</code></td></tr>
+    <tr><td>VMSS and autoscale</td><td><code>az vmss create -g RG1 -n vmss1 --image Ubuntu2204 --orchestration-mode Flexible --instance-count 2 --zones 1 2 3 --lb lb1</code> · <code>az vmss scale --new-capacity 5</code> · <code>az vmss update-instances --instance-ids "*"</code> · <code>az monitor autoscale create --resource vmss1 --resource-type Microsoft.Compute/virtualMachineScaleSets --min-count 2 --max-count 10 --count 2</code> · <code>az monitor autoscale rule create --condition "Percentage CPU &gt; 75 avg 10m" --scale out 2</code></td><td><code>New-AzVmss -OrchestrationMode Flexible -InstanceCount 2 -Zone 1,2,3 ...</code> · <code>Update-AzVmss -SkuCapacity 5</code> · <code>Update-AzVmssInstance -InstanceId "*"</code> · <code>New-AzAutoscaleScaleRuleObject</code> + <code>New-AzAutoscaleProfileObject</code> + <code>New-AzAutoscaleSetting</code></td></tr>
+    <tr><td>App Service</td><td><code>az appservice plan create -n plan1 -g RG1 --sku S1 --is-linux</code> · <code>az webapp create -n app1 -g RG1 --plan plan1 --runtime "DOTNETCORE:8.0"</code> · <code>az webapp deployment slot create --slot staging</code> · <code>az webapp deployment slot swap --slot staging --target-slot production</code> · <code>az webapp config appsettings set --settings K=v --slot-settings K</code> · <code>az webapp config hostname add --hostname www.contoso.com</code> · <code>az webapp config ssl bind --certificate-thumbprint &lt;t&gt; --ssl-type SNI</code> · <code>az webapp deploy --src-path app.zip</code> · <code>az webapp log tail</code></td><td><code>New-AzAppServicePlan -Tier Standard -NumberofWorkers 2 -WorkerSize Small ...</code> · <code>New-AzWebApp</code> · <code>New-AzWebAppSlot</code> · <code>Switch-AzWebAppSlot -SourceSlotName staging -DestinationSlotName production</code> · <code>Set-AzWebApp -AppSettings @{K="v"}</code> · <code>Set-AzWebAppSlotConfigName - AppSettingNames K</code> · <code>New-AzWebAppSSLBinding</code> · <code>Publish-AzWebApp -ArchivePath app.zip</code></td></tr>
+    <tr><td>Containers</td><td><code>az acr create -n acr1 -g RG1 --sku Premium</code> · <code>az acr build -r acr1 -t app:v1 .</code> · <code>az acr login -n acr1</code> · <code>az container create -g RG1 -n c1 --image acr1.azurecr.io/app:v1 --cpu 1 --memory 1.5 --dns-name-label app1 --ports 80 --restart-policy Never</code> · <code>az container logs</code> · <code>az containerapp env create</code> · <code>az containerapp create --min-replicas 0 --max-replicas 10 --ingress external --target-port 80</code></td><td><code>New-AzContainerRegistry -Sku Premium</code> · <code>Connect-AzContainerRegistry</code> · <code>New-AzContainerGroup -Container (New-AzContainerInstanceObject -Name c1 -Image ... - Port (New-AzContainerInstancePortObject -Port 80 - Protocol TCP)) -OsType Linux -IPAddressType Public - IPAddressDnsNameLabel app1 -Location westeurope</code> · <code>Get-AzContainerInstanceLog</code> · Container Apps: <code>New-AzContainerApp</code> (Az.App module)</td></tr>
+  </tbody>
+</table>
+<h2>7. Networking</h2>
+<table>
+  <colgroup>
+    <col style='width:8.92%'>
+    <col style='width:47.48%'>
+    <col style='width:43.6%'>
+  </colgroup>
+  <thead>
+    <tr><th>Task</th><th>Azure CLI</th><th>PowerShell</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>VNet and subnet</td><td><code>az network vnet create -g RG1 -n vnet1 --address-prefixes 10.0.0.0/16 --subnet-name sub1 --subnet-prefixes 10.0.1.0/24</code> · <code>az network vnet subnet create / update</code> (<code>--network-security-group</code>, <code>--route-table</code>, <code>--service-endpoints</code>, <code>--delegations</code>, <code>--nat-gateway</code>, <code>--default-outbound false</code>) · <code>az network vnet update --dns-servers 10.0.0.4</code></td><td><code>New-AzVirtualNetwork -AddressPrefix 10.0.0.0/16 -Subnet (New-AzVirtualNetworkSubnetConfig -Name sub1 -AddressPrefix 10.0.1.0/24)</code> · <code>Add-AzVirtualNetworkSubnetConfig</code> / <code>Set-AzVirtualNetworkSubnetConfig</code> + <code>Set-AzVirtualNetwork</code> · <code>$vnet.DhcpOptions.DnsServers = @("10.0.0.4")</code></td></tr>
+    <tr><td>IP, NIC</td><td><code>az network public-ip create -n pip1 --sku Standard --allocation-method Static --zone 1 2 3 --dns-name app1</code> · <code>az network nic create --vnet-name vnet1 --subnet sub1 --public-ip-address pip1 --ip-forwarding true</code> · <code>az network nic ip-config update --private-ip-address 10.0.1.10</code></td><td><code>New-AzPublicIpAddress -Sku Standard -AllocationMethod Static -Zone 1,2,3</code> · <code>New-AzNetworkInterface -EnableIPForwarding</code> · <code>Set-AzNetworkInterfaceIpConfig -Name ipconfig1 -NetworkInterface $nic -PrivateIpAddress 10.0.1.10 -AllocationMethod Static; $nic | Set-AzNetworkInterface</code></td></tr>
+    <tr><td>Peering</td><td><code>az network vnet peering create -n hub-spoke --vnet-name hub --remote-vnet spoke --allow-vnet-access --allow-gateway-transit</code> (+ the reverse one with <code>--use-remote-gateways --allow-forwarded-traffic</code>)</td><td><code>Add-AzVirtualNetworkPeering -Name hub-spoke -VirtualNetwork $hub -RemoteVirtualNetworkId $spoke.Id -AllowGatewayTransit</code> (+ reverse <code>-UseRemoteGateways -AllowForwardedTraffic</code>)</td></tr>
+    <tr><td>NSG and ASG</td><td><code>az network nsg create -n nsg1</code> · <code>az network nsg rule create --nsg-name nsg1 -n AllowRDP --priority 100 --direction Inbound --access Allow --protocol Tcp --source-address-prefixes 203.0.113.0/24 --destination-port-ranges 3389</code> · <code>az network nsg rule list --include-default</code> · <code>az network asg create</code> · <code>az network nic ip-config update --application-security-groups asg-web</code> · <code>az network nic list-effective-nsg</code></td><td><code>New-AzNetworkSecurityGroup -SecurityRules (New-AzNetworkSecurityRuleConfig -Name AllowRDP -Priority 100 - Direction Inbound -Access Allow -Protocol Tcp - SourceAddressPrefix 203.0.113.0/24 -SourcePortRange * - DestinationAddressPrefix * -DestinationPortRange 3389)</code> · <code>Add-AzNetworkSecurityRuleConfig; Set-AzNetworkSecurityGroup</code> · <code>New-AzApplicationSecurityGroup</code> · <code>Get-AzEffectiveNetworkSecurityGroup</code></td></tr>
+    <tr><td>Routes</td><td><code>az network route-table create -n rt1 --disable-bgp-route-propagation true</code> · <code>az network route-table route create --route-table-name rt1 -n toNVA --address-prefix 0.0.0.0/0 --next-hop-type VirtualAppliance --next-hop-ip-address 10.0.100.4</code> · <code>az network nic show-effective-route-table</code></td><td><code>New-AzRouteTable -DisableBgpRoutePropagation</code> · <code>Add-AzRouteConfig -Name toNVA -AddressPrefix 0.0.0.0/0 - NextHopType VirtualAppliance -NextHopIpAddress 10.0.100.4; Set-AzRouteTable</code> · <code>Get-AzEffectiveRouteTable</code></td></tr>
+    <tr><td>Bastion, NAT, endpoints</td><td><code>az network bastion create -n bas1 --vnet-name vnet1 --public-ip-address pip-bas --sku Standard</code> · <code>az network nat gateway create -n nat1 --public-ip-addresses pip-nat</code> · <code>az network private-endpoint create --private-connection-resource-id &lt;id&gt; --group-id blob --connection-name c1 --vnet-name vnet1 --subnet sub1</code> · <code>az network private-dns zone create -n privatelink.blob.core.windows.net</code> · <code>az network private-dns link vnet create -z ... -n link1 -v vnet1 -e false</code></td><td><code>New-AzBastion -Sku Standard ...</code> · <code>New-AzNatGateway</code> · <code>New-AzPrivateEndpoint -PrivateLinkServiceConnection (New-AzPrivateLinkServiceConnection -PrivateLinkServiceId &lt;id&gt; - GroupId blob ...)</code> · <code>New-AzPrivateDnsZone</code> · <code>New-AzPrivateDnsVirtualNetworkLink</code></td></tr>
+    <tr><td>DNS</td><td><code>az network dns zone create -n contoso.com</code> · <code>az network dns record-set a add-record -z contoso.com -n www -a 203.0.113.10</code> · <code>az network dns record-set cname set-record -n app -c app1.azurewebsites.net</code> · <code>az network private-dns record-set a add-record</code></td><td><code>New-AzDnsZone</code> · <code>New-AzDnsRecordSet -Name www -RecordType A - Ttl 3600 -DnsRecords (New-AzDnsRecordConfig -IPv4Address 203.0.113.10)</code> · <code>New-AzPrivateDnsRecordSet</code></td></tr>
+    <tr><td>Load Balancer</td><td><code>az network lb create -n lb1 --sku Standard --public-ip-address pip-lb --frontend-ip-name fe --backend-pool-name be</code> · <code>az network lb probe create --protocol Http --port 80 --path /</code> · <code>az network lb rule create --protocol Tcp --frontend-port 80 --backend-port 80 --probe-name p80 --load-distribution SourceIP --floating-ip true</code> · <code>az network lb inbound-nat-rule create --frontend-port 50001 --backend-port 3389</code> · <code>az network nic ip-config address-pool add --lb-name lb1 --address-pool be</code></td><td><code>New-AzLoadBalancer -Sku Standard -FrontendIpConfiguration ... -BackendAddressPool ... -Probe (New-AzLoadBalancerProbeConfig -Protocol Http -Port 80 -RequestPath /) -LoadBalancingRule (New-AzLoadBalancerRuleConfig -Protocol Tcp -FrontendPort 80 -BackendPort 80 -LoadDistribution SourceIP -EnableFloatingIP)</code> · <code>Add-AzLoadBalancerInboundNatRuleConfig</code></td></tr>
+    <tr><td>Diagnostics</td><td><code>az network watcher test-ip-flow --vm vm1 --direction Inbound --protocol TCP --local 10.0.1.4:3389 --remote 203.0.113.5:60000</code> · <code>az network watcher show-next-hop</code> · <code>az network watcher test-connectivity</code> · <code>az network watcher packet-capture create</code></td><td><code>Test-AzNetworkWatcherIPFlow</code> · <code>Get-AzNetworkWatcherNextHop</code> · <code>Test-AzNetworkWatcherConnectivity</code> · <code>New-AzNetworkWatcherPacketCapture</code></td></tr>
+  </tbody>
+</table>
+<h2>8. Monitor and backup</h2>
+<table>
+  <colgroup>
+    <col style='width:8.06%'>
+    <col style='width:49.5%'>
+    <col style='width:42.45%'>
+  </colgroup>
+  <thead>
+    <tr><th>Task</th><th>Azure CLI</th><th>PowerShell</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Log Analytics</td><td><code>az monitor log-analytics workspace create -n law1 -g RG1 --retention-time 90</code> · <code>az monitor log-analytics query -w &lt;workspace-guid&gt; --analytics-query "..."</code> (CustomerId GUID, not ARM ID) · <code>az monitor log-analytics workspace table update -n Event --retention-time 30 --total-retention-time 730</code></td><td><code>New-AzOperationalInsightsWorkspace -RetentionInDays 90</code> · <code>Invoke-AzOperationalInsightsQuery -WorkspaceId &lt;workspace-guid&gt; -Query "..."</code> (CustomerId GUID, not ARM ID) · <code>Update-AzOperationalInsightsTable</code></td></tr>
+    <tr><td>Diagnostic settings and AMA</td><td><code>az monitor diagnostic-settings create -n ds1 --resource &lt;id&gt; --workspace &lt;id&gt; --logs '[{"categoryGroup":"allLogs","enabled":true}]' --metrics '[{"category":"AllMetrics","enabled":true}]'</code> · <code>az vm extension set -n AzureMonitorWindowsAgent --publisher Microsoft.Azure.Monitor ...</code> · <code>az monitor data-collection rule association create</code></td><td><code>New-AzDiagnosticSetting -ResourceId &lt;id&gt; -WorkspaceId &lt;id&gt; -Log ... -Metric ...</code> · <code>Set-AzVMExtension -Publisher Microsoft.Azure.Monitor -ExtensionType AzureMonitorWindowsAgent ...</code> · <code>New-AzDataCollectionRuleAssociation</code></td></tr>
+    <tr><td>Alerts</td><td><code>az monitor action-group create -n ag1 --short-name ag1 --action email ops ops@contoso.com</code> · <code>az monitor metrics alert create -n cpu80 --scopes &lt;id&gt; --condition "avg Percentage CPU &gt; 80" --window-size 5m --evaluation-frequency 1m --action &lt;ag id&gt;</code> · <code>az monitor scheduled-query create</code> · <code>az monitor activity-log alert create --condition category=Administrative and operationName=Microsoft.Compute/virtualMachines/delete</code></td><td><code>New-AzActionGroup -EmailReceiver (New-AzActionGroupEmailReceiverObject ...)</code> · <code>Add-AzMetricAlertRuleV2 -Condition (New-AzMetricAlertRuleV2Criteria ...)</code> · <code>New-AzScheduledQueryRule</code> · <code>New-AzActivityLogAlert</code></td></tr>
+    <tr><td>Backup</td><td>Recovery Services vault: <code>az backup vault create -n rsv1 -g RG1 -l westeurope</code> (Backup vault: <code>az dataprotection backup-vault create</code>) · <code>az backup vault backup-properties set --backup-storage-redundancy GeoRedundant --cross-region-restore-flag true</code> · <code>az backup protection enable-for-vm -v rsv1 -g RG1 --vm vm1 --policy-name DefaultPolicy</code> · <code>az backup protection backup-now</code> · <code>az backup recoverypoint list</code> · <code>az backup restore restore-disks --rp-name &lt;rp&gt; --storage-account st1 --target-resource-group RG2</code> · <code>az backup protection disable [--delete-backup-data true]</code> · <code>az backup job list</code></td><td>Recovery Services vault: <code>New-AzRecoveryServicesVault</code> (Backup vault: <code>New-AzDataProtectionBackupVault</code>) · <code>Set-AzRecoveryServicesVaultContext</code> · <code>Set-AzRecoveryServicesBackupProperty -BackupStorageRedundancy GeoRedundant</code> · <code>Enable-AzRecoveryServicesBackupProtection -Policy $pol -Name vm1 -ResourceGroupName RG1</code> · <code>Backup-AzRecoveryServicesBackupItem</code> · <code>Get-AzRecoveryServicesBackupRecoveryPoint</code> · <code>Restore-AzRecoveryServicesBackupItem</code> · <code>Disable-AzRecoveryServicesBackupProtection [-RemoveRecoveryPoints]</code> · <code>Get-AzRecoveryServicesBackupJob</code></td></tr>
+    <tr><td>Site Recovery</td><td>No native commands (portal / PowerShell / REST)</td><td><code>New-AzRecoveryServicesAsrPolicy -AzureToAzure - RecoveryPointRetentionInHours 24</code> · <code>New-AzRecoveryServicesAsrReplicationProtectedItem</code> · <code>Start-AzRecoveryServicesAsrTestFailoverJob</code> · <code>Start-AzRecoveryServicesAsrUnplannedFailoverJob</code> · <code>Start-AzRecoveryServicesAsrCommitFailoverJob</code></td></tr>
+  </tbody>
+</table>
+<h2>9. Signals → answer</h2>
+<table>
+  <colgroup>
+    <col style='width:31.08%'>
+    <col style='width:68.92%'>
+  </colgroup>
+  <thead>
+    <tr><th>Wording</th><th>Answer</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>"run commands from any OS without installing anything"</td><td>Cloud Shell (<strong>ephemeral mode with NO storage account by default</strong> — files lost on exit — or mounts Azure Files <code>clouddrive</code> 5 GB image to persist <code>$HOME</code>)</td></tr>
+    <tr><td>"persist files across Cloud Shell sessions"</td><td>Mount an Azure Files share (<code>clouddrive</code>, 5 GB image) to persist <code>$HOME</code></td></tr>
+    <tr><td>"Cloud Shell session ended"</td><td>20 min of inactivity</td></tr>
+    <tr><td>"macOS admin must manage Azure with PowerShell"</td><td>PowerShell 7 + Az module (or Cloud Shell)</td></tr>
+    <tr><td>"New-AzureRmVM", "AzureRM"</td><td>Retired: Az module (<code>New-AzVM</code>)</td></tr>
+    <tr><td>"New-AzureADUser", "New-MsolUser"</td><td>Retired: Microsoft Graph PowerShell (<code>New-MgUser</code>)</td></tr>
+    <tr><td>"list VMs that are running"</td><td><code>az vm list -d --query "[?powerState=='VM running']"</code> · <code>Get-AzVM -Status</code> + <code>Where-Object</code></td></tr>
+    <tr><td>"only the private IP of the NIC"</td><td><code>--query "...privateIPAddress" -o tsv</code> · <code>(Get-AzNetworkInterface ...).IpConfigurations[0].PrivateIpAddress</code></td></tr>
+    <tr><td>"run the command without waiting"</td><td><code>--no-wait</code> · <code>-AsJob</code></td></tr>
+    <tr><td>"delete without confirmation"</td><td><code>--yes</code> · <code>-Force</code></td></tr>
+    <tr><td>"simulate before applying"</td><td><code>--what-if</code> (deployments) · <code>-WhatIf</code></td></tr>
+    <tr><td>"which command creates a role assignment"</td><td><code>az role assignment create</code> · <code>New-AzRoleAssignment</code></td></tr>
+    <tr><td>"deploy a Bicep file to a resource group"</td><td><code>az deployment group create</code> · <code>New-AzResourceGroupDeployment</code></td></tr>
+    <tr><td>"upload files to a container with identity"</td><td><code>az storage blob upload --auth-mode login</code> · <code>Set-AzStorageBlobContent</code> with <code>New-AzStorageContext - UseConnectedAccount</code></td></tr>
+    <tr><td>"stop the VM and stop billing"</td><td><code>az vm deallocate</code> · <code>Stop-AzVM -Force</code></td></tr>
+    <tr><td>"stop the VM but keep compute billing"</td><td><code>az vm stop</code> · <code>Stop-AzVM -StayProvisioned</code></td></tr>
+    <tr><td>"swap staging into production"</td><td><code>az webapp deployment slot swap</code> · <code>Switch-AzWebAppSlot</code></td></tr>
+    <tr><td>"enable backup for the VM"</td><td><code>az backup protection enable-for-vm</code> · <code>Enable-AzRecoveryServicesBackupProtection</code></td></tr>
+    <tr><td>"which NSG rule blocks the traffic"</td><td><code>az network watcher test-ip-flow</code> · <code>Test-AzNetworkWatcherIPFlow</code></td></tr>
+    <tr><td>"create the alert from the command line"</td><td><code>az monitor metrics alert create</code> · <code>Add-AzMetricAlertRuleV2</code></td></tr>
+  </tbody>
+</table>
+<h2>10. Mistakes to avoid</h2>
+<ol>
+  <li>Confusing <code>az vm stop</code> (still billed) with <code>az vm deallocate</code>, or <code>Stop-AzVM -StayProvisioned</code> with <code>Stop-AzVM -Force</code>.</li>
+  <li>Choosing AzureRM, AzureAD or MSOnline cmdlets in a new question: Az and Microsoft Graph.</li>
+  <li>Forgetting <code>--auth-mode login</code> (or <code>-UseConnectedAccount</code>) and expecting the Entra identity to work with the storage data commands.</li>
+  <li>Using double quotes for inline JSON in Bash (<code>--settings '{"a":"b"}'</code> goes with single quotes) or not escaping them in PowerShell.</li>
+  <li>Believing Cloud Shell keeps files without the <code>clouddrive</code> file share (ephemeral mode loses them).</li>
+  <li>Passing names where the command expects IDs (<code>--ids</code>, <code>-ResourceId</code>) or the other way around.</li>
+  <li>Assuming <code>az deployment group validate</code> or <code>Test-AzResourceGroupDeployment</code> check quotas and policies.</li>
+  <li>Forgetting <code>-Force</code> / <code>--yes</code> in unattended scripts (they sit waiting for confirmation).</li>
+</ol>
+</body></html>

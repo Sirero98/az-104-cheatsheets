@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html><head><meta charset='utf-8'>
+<title>Cheatsheet AZ-104 — 08 · Máquinas virtuales: creación, tamaños, discos, cifrado, mover y disponibilidad</title>
+<link rel='stylesheet' href='../../styles/cheatsheet.css'>
+</head><body>
+<h1>Cheatsheet AZ-104 — 08 · Máquinas virtuales: creación, tamaños, discos, cifrado, mover y disponibilidad</h1>
+<h2>1. Crear una VM: qué decide cada pestaña</h2>
+<table>
+  <colgroup>
+    <col style='width:10.07%'>
+    <col style='width:48.2%'>
+    <col style='width:41.73%'>
+  </colgroup>
+  <thead>
+    <tr><th>Pestaña</th><th>Decisiones</th><th>Detalles de examen</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Basics</strong></td><td>Imagen (Marketplace, <strong>Azure Compute Gallery</strong>, VHD propio), <strong>tamaño</strong>, <strong>zona</strong> o availability set, usuario y autenticación (SSH / contraseña), puertos de entrada</td><td>Gen 1 vs <strong>Gen 2</strong> (UEFI, discos de SO &gt; 2 TiB). <strong>Trusted Launch</strong> (Secure Boot + vTPM, default en Gen 2) exige <strong>Azure Compute Gallery</strong> (managed images clásicas no soportadas) y <strong>Enhanced Backup policy</strong>, y recomienda <strong>Encryption at Host</strong> frente a ADE (retirado el <strong>15 sept. 2028</strong>)</td></tr>
+    <tr><td><strong>Disks</strong></td><td>Tipo de disco del SO, cifrado, discos de datos, "Delete with VM"</td><td>Premium SSD exige tamaño con <strong>"s"</strong> (p. ej. D4<strong>s</strong>_v5)</td></tr>
+    <tr><td><strong>Networking</strong></td><td>VNet, subred, <strong>IP pública</strong>, NSG (en la NIC), balanceador</td><td>Un NSG en la NIC y otro en la subred se evalúan los dos. Sin IP pública → Bastion</td></tr>
+    <tr><td><strong>Management</strong></td><td>Identidad (managed identity), <strong>Entra login</strong>, auto-shutdown, <strong>backup</strong>, patch orchestration, hotpatch</td><td>"Sign in with Entra credentials" se activa aquí (extensión + rol Virtual Machine Administrator / User Login)</td></tr>
+    <tr><td><strong>Monitoring</strong></td><td><strong>Boot diagnostics</strong> (managed o cuenta propia), guest OS metrics, alertas</td><td>Serial console necesita boot diagnostics</td></tr>
+    <tr><td><strong>Advanced</strong></td><td>Extensiones, <strong>custom data / user data</strong> (<code>cloud-init</code>), VM applications, host dedicado, proximity placement group, capacity reservation</td><td>Custom data y user data funcionan en <strong>Windows y Linux</strong> (primer arranque / IMDS); la auto-ejecución con <code>cloud-init</code> es <strong>solo Linux</strong></td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Al crear se generan <strong>VM, disco de SO, NIC, IP pública, NSG</strong> y, si no existe, VNet. Borrar la VM <strong>no borra</strong> NIC, discos ni PIP salvo que se marque "Delete with VM". Los <strong>nombres de VM</strong>: 15 caracteres en Windows, 64 en Linux; no se puede <strong>renombrar</strong> una VM (recrear).</li>
+  <li><strong>Imágenes:</strong> Marketplace (algunas con plan de pago) · <strong>Azure Compute Gallery</strong> (definiciones de imagen con <strong>versiones</strong>, generalizadas (sysprep / <code>waagent -deprovision</code>) o <strong>especializadas</strong>, replicadas a varias regiones y compartibles con otros tenants o la comunidad) · managed image (una región, sin versiones) · <strong>VM Image Builder</strong> para construirlas. Para "deploy 50 identical VMs in 3 regions from a custom image" → Compute Gallery.</li>
+  <li><strong>Tamaños:</strong> familia por letra: <strong>B</strong> burstable (créditos; dev/test), <strong>D</strong> general, <strong>E</strong> memoria, <strong>F</strong> CPU, <strong>L</strong> almacenamiento local, <strong>M</strong> memoria enorme, <strong>N</strong> GPU, <strong>H</strong> HPC. Sufijos: <strong>s</strong> Premium Storage, <strong>a</strong> AMD, <strong>p</strong> ARM, <strong>d</strong> disco temporal local, <strong>l</strong> poca memoria, <strong>m</strong> mucha memoria, <strong>i</strong> aislado, <strong>v5</strong> generación. Cuota de <strong>vCPU por familia y región</strong> → "QuotaExceeded" se arregla pidiendo aumento, no cambiando de suscripción.</li>
+  <li><strong>Redimensionar:</strong> la VM se <strong>reinicia</strong>; si el tamaño nuevo no aparece es que no está en el clúster actual → <strong>Stop (deallocate)</strong> y volver a mirar; en un <strong>availability set</strong> puede haber que desasignar <strong>todas</strong> las VMs del set. Windows no puede pasar de un tamaño con disco temporal a uno sin él (Linux sí). Se pierde el contenido del <strong>disco temporal</strong>.</li>
+</ul>
+<h2>2. Discos</h2>
+<table>
+  <colgroup>
+    <col style='width:10.36%'>
+    <col style='width:44.75%'>
+    <col style='width:9.78%'>
+    <col style='width:8.92%'>
+    <col style='width:26.19%'>
+  </colgroup>
+  <thead>
+    <tr><th>Tipo</th><th>Para qué</th><th>IOPS / MB/s máx.</th><th>Tamaño máx.</th><th>Disco de SO</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Standard HDD</strong></td><td>Backup, dev/test, poco acceso</td><td>2 000 / 500</td><td>32 TiB</td><td>Sí (se <strong>retira</strong> como SO en sept. 2028)</td></tr>
+    <tr><td><strong>Standard SSD</strong></td><td>Web, apps ligeras, consistencia</td><td>6 000 / 750</td><td>32 TiB</td><td>Sí</td></tr>
+    <tr><td><strong>Premium SSD</strong></td><td>Producción, latencia baja; tamaños <strong>P1-P80</strong> fijos, bursting, tiers de rendimiento (subir P30 → P40 sin cambiar tamaño)</td><td>20 000 / 900</td><td>32 TiB</td><td>Sí (necesita VM "s")</td></tr>
+    <tr><td><strong>Premium SSD v2</strong></td><td>Producción con IOPS y throughput ajustables <strong>sin cambiar el tamaño</strong> y más baratos</td><td>80 000 / 2 000</td><td>64 TiB</td><td><strong>No</strong>; solo datos; <strong>zonal</strong>; sin host caching; no en Compute Gallery</td></tr>
+    <tr><td><strong>Ultra Disk</strong></td><td>SAP HANA, bases de datos top; IOPS y MB/s configurables en caliente</td><td>400 000 / 10 000</td><td>64 TiB</td><td><strong>No</strong>; solo datos; sin caching; <strong>no en availability sets</strong>; solo LRS</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Roles: <strong>OS</strong> (Windows 127 GiB por defecto, hasta 4 TiB), <strong>temporal</strong> (D: / <code>/dev/sdb</code>, <strong>se pierde</strong> al desasignar, redimensionar o redesplegar: nunca datos), <strong>datos</strong> (número máximo según el tamaño de VM). <strong>Host caching</strong>: None / ReadOnly / ReadWrite (por defecto SO ReadWrite, datos ReadOnly; None para Ultra y v2).</li>
+  <li>Operaciones: <strong>attach</strong> nuevo o existente (un disco solo en una VM salvo <strong>shared disks</strong> para clúster), <strong>detach</strong>, <strong>ampliar</strong> (nunca reducir; datos en caliente en muchos casos, SO con VM desasignada), <strong>cambiar tipo</strong> Standard ↔ Premium (VM <strong>desasignada</strong>; a v2 / Ultra solo creando uno nuevo), <strong>snapshot</strong> (full o <strong>incremental</strong>, se copia a otra región; crear disco o VM desde él), <strong>swap OS disk</strong>, <strong>exportar</strong> por SAS, <strong>managed image</strong>. Un disco debe estar en la <strong>misma región y zona</strong> que la VM.</li>
+</ul>
+<table>
+  <colgroup>
+    <col style='width:18.71%'>
+    <col style='width:20.0%'>
+    <col style='width:18.99%'>
+    <col style='width:42.3%'>
+  </colgroup>
+  <thead>
+    <tr><th>Cifrado</th><th>Qué cifra</th><th>Claves</th><th>Requisitos</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>SSE con claves de plataforma</strong> (default, siempre)</td><td>OS y datos en reposo</td><td>Microsoft</td><td>Nada</td></tr>
+    <tr><td><strong>SSE con customer-managed keys</strong></td><td>OS y datos</td><td>Tu Key Vault vía <strong>Disk Encryption Set</strong></td><td>Key Vault con soft delete y purge protection; el DES necesita acceso a la clave</td></tr>
+    <tr><td><strong>Encryption at host</strong> (recomendado)</td><td>OS, datos, <strong>disco temporal y cachés</strong>, y el tráfico VM ↔ storage</td><td>Plataforma o CMK (DES)</td><td>Registrar la feature <code>EncryptionAtHost</code> en la suscripción, <strong>VM desasignada</strong> para activarlo, tamaños compatibles, <strong>incompatible con ADE</strong> en la misma VM</td></tr>
+    <tr><td><strong>Azure Disk Encryption (ADE)</strong></td><td>Dentro de la VM con <strong>BitLocker</strong> / <strong>dm-crypt</strong>; OS, datos y temporal</td><td><strong>Key Vault</strong> (+ KEK opcional), "Enabled for disk encryption"</td><td>Usa CPU de la VM; no en Basic/A-series ni con &lt; 2 GB RAM; no imágenes Linux personalizadas; <strong>se retira el 15 sept. 2028</strong> → migrar a encryption at host</td></tr>
+    <tr><td><strong>Confidential disk encryption</strong></td><td>Disco de SO ligado al vTPM</td><td>DES</td><td>Solo VMs confidenciales (DCasv5 / ECasv5)</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>"Encrypt the temp disk and caches with minimal effort" → encryption at host. "Keys must be in our Key Vault" → CMK (DES) o ADE. "Defender says disk encryption unhealthy" → activar encryption at host o ADE.</li>
+</ul>
+<h2>3. Disponibilidad y SLA</h2>
+<table>
+  <colgroup>
+    <col style='width:11.94%'>
+    <col style='width:33.81%'>
+    <col style='width:18.13%'>
+    <col style='width:36.12%'>
+  </colgroup>
+  <thead>
+    <tr><th>Opción</th><th>Qué es</th><th>SLA</th><th>Reglas</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>VM única</strong></td><td>Sin redundancia</td><td>99,9 % Premium SSD / Premium SSD v2 / Ultra · 99,5 % Standard SSD · 95 % Standard HDD</td><td><strong>Todos los discos conectados</strong> (SO <strong>y cada disco de datos</strong>) deben cumplir el tier; el <strong>disco de menor tier</strong> fija el SLA de la VM</td></tr>
+    <tr><td><strong>Availability set</strong></td><td>Reparte VMs en <strong>fault domains</strong> (hasta <strong>3</strong>: alimentación y switch) y <strong>update domains</strong> (hasta <strong>20</strong>, default 5: reinicios de mantenimiento) dentro de un datacenter</td><td><strong>99,95 %</strong> (≥ 2 VMs)</td><td>Se elige <strong>al crear</strong> la VM (no se puede añadir después); misma región; alineado con discos administrados; no combina con zonas; recomendado cuando la región <strong>no tiene zonas</strong></td></tr>
+    <tr><td><strong>Availability zones</strong></td><td>VM <strong>zonal</strong> (1, 2 o 3), datacenters separados con energía y red propias</td><td><strong>99,99 %</strong> (≥ 2 VMs en ≥ 2 zonas)</td><td>IP pública y balanceador <strong>Standard</strong> (zone-redundant); una VM no se "mueve" a una zona: recrear desde snapshot / Backup, Site Recovery zona a zona o Resource Mover</td></tr>
+    <tr><td><strong>VMSS</strong></td><td>Escalado automático (cheatsheet 09)</td><td>99,95 % (FD) · 99,99 % (zonas)</td><td>Flexible reparte en zonas y FD</td></tr>
+    <tr><td><strong>Proximity placement group</strong></td><td>VMs en el mismo datacenter para <strong>latencia mínima</strong></td><td>—</td><td>Reduce la disponibilidad; un PPG solo puede abarcar una zona</td></tr>
+    <tr><td><strong>Dedicated host</strong></td><td>Servidor físico para ti</td><td>99,99 % con ≥ 2 hosts</td><td>Compliance, licencias por host, aislamiento</td></tr>
+    <tr><td><strong>Capacity reservation</strong></td><td>Garantiza capacidad de un tamaño en una región / zona</td><td>—</td><td>Para DR o picos planificados</td></tr>
+    <tr><td><strong>Spot VM</strong></td><td>Capacidad sobrante hasta ~90 % más barata, <strong>expulsable</strong> con 30 s de aviso (deallocate o delete)</td><td><strong>Sin SLA</strong></td><td>Batch, test, render; nunca producción crítica</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>"99.99 % for a two-tier app" → VMs de cada tier en <strong>2 o más zonas</strong> detrás de Load Balancer Standard. "99.95 %, region without zones" → availability set. Las VMs de un availability set deben crearse con el set desde el principio: "add an existing VM to the set" = recrearla.</li>
+</ul>
+<h2>4. Mover una VM</h2>
+<table>
+  <colgroup>
+    <col style='width:11.8%'>
+    <col style='width:38.13%'>
+    <col style='width:50.07%'>
+  </colgroup>
+  <thead>
+    <tr><th>Destino</th><th>Cómo</th><th>Condiciones</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Otro resource group</strong></td><td>Move (portal / <code>Move-AzResource</code> / <code>az resource move</code>)</td><td>Mover la VM con <strong>NIC y discos</strong>; VNet puede quedarse; recursos no en estado Succeeded bloquean; asignaciones RBAC del recurso se pierden; sin lock ReadOnly</td></tr>
+    <tr><td><strong>Otra suscripción</strong></td><td>Mover la VM junto con su <strong>VNet y todos los recursos dependientes de la VNet</strong> (discos, NICs, NSGs) a la vez</td><td>Mismo tenant; providers registrados y cuota en destino; antes de mover: <strong>desasociar la IP pública Standard</strong>, <strong>detener Backup</strong> (Recovery Services) / ASR y <strong>deshabilitar ADE</strong></td></tr>
+    <tr><td><strong>Otra región</strong></td><td><strong>Azure Resource Mover</strong> (asistente: dependencias, prepare, initiate, commit) o <strong>Site Recovery</strong> (replicar y failover)</td><td>No existe "move" nativo entre regiones; se crean copias y se borra el origen</td></tr>
+    <tr><td><strong>Una zona</strong></td><td>Site Recovery (zona a zona), Resource Mover o snapshot → disco zonal → VM nueva</td><td>—</td></tr>
+    <tr><td><strong>Un availability set</strong></td><td>Recrear la VM (misma NIC y disco de SO vale)</td><td>No se puede añadir una VM existente</td></tr>
+    <tr><td><strong>Otro tenant</strong></td><td>Transferir la <strong>suscripción</strong> (RBAC se pierde)</td><td>—</td></tr>
+  </tbody>
+</table>
+<h2>5. Operaciones del día a día</h2>
+<table>
+  <colgroup>
+    <col style='width:21.58%'>
+    <col style='width:45.32%'>
+    <col style='width:33.09%'>
+  </colgroup>
+  <thead>
+    <tr><th>Operación</th><th>Qué hace</th><th>Ojo</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Stop</strong> (desde el SO) vs <strong>Stop (deallocate)</strong> (portal / CLI)</td><td>Apagado del SO: la VM sigue <strong>facturando</strong> cómputo · Deallocate: libera el host, <strong>no factura cómputo</strong> (sí discos)</td><td>Deallocate pierde el disco temporal y la <strong>IP pública dinámica</strong> (usar estática si la necesitas fija)</td></tr>
+    <tr><td><strong>Restart</strong></td><td>Reinicio sin cambiar de host</td><td>—</td></tr>
+    <tr><td><strong>Redeploy</strong></td><td>Mueve la VM a <strong>otro host</strong> (problemas de RDP / conectividad del host)</td><td>Pierde el disco temporal; la IP dinámica puede cambiar</td></tr>
+    <tr><td><strong>Reapply</strong></td><td>Reaplica la configuración cuando el estado está en "Failed"</td><td>—</td></tr>
+    <tr><td><strong>Boot diagnostics</strong></td><td>Captura de pantalla y log de arranque</td><td>Managed (recomendado) o storage account propia</td></tr>
+    <tr><td><strong>Serial console</strong></td><td>Consola por el puerto serie, sin red</td><td>Necesita boot diagnostics; Windows requiere SAC</td></tr>
+    <tr><td><strong>Run command</strong></td><td>Ejecutar PowerShell / shell <strong>sin RDP ni red</strong> (<code>az vm run-command invoke --command-id RunPowerShellScript --scripts "..."</code>)</td><td>Útil para reparar firewall / RDP</td></tr>
+    <tr><td><strong>Reset password</strong> / <strong>Reset SSH key</strong></td><td>Help → Reset password (extensión VMAccess)</td><td>También "Reset configuration only" para RDP</td></tr>
+    <tr><td><strong>Bastion</strong></td><td>RDP / SSH por el navegador sin IP pública</td><td>Cheatsheet 09 y 13</td></tr>
+    <tr><td><strong>Auto-shutdown</strong></td><td>Apaga a una hora (DevTest) con aviso</td><td>Solo apaga; no arranca (para eso Automation / Start-Stop v2)</td></tr>
+    <tr><td><strong>Azure Update Manager</strong></td><td>Parches de SO; patch orchestration <strong>AutomaticByPlatform</strong>, hotpatch (Windows Server Azure Edition)</td><td>Sustituye a Update Management de Automation</td></tr>
+    <tr><td><strong>Azure Hybrid Benefit</strong></td><td><code>--license-type Windows_Server</code> (o RHEL / SLES) para usar licencias propias con Software Assurance</td><td>Hasta 40 % en Windows; también SQL en VM</td></tr>
+    <tr><td><strong>Hibernation</strong></td><td>Guarda la RAM en el disco de SO y desasigna</td><td>Tamaños y SOs concretos</td></tr>
+  </tbody>
+</table>
+<h2>6. Comandos que caen</h2>
+<table>
+  <colgroup>
+    <col style='width:11.8%'>
+    <col style='width:40.72%'>
+    <col style='width:47.48%'>
+  </colgroup>
+  <thead>
+    <tr><th>Tarea</th><th>PowerShell (Az.Compute)</th><th>Azure CLI</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Crear VM rápida</td><td><code>New-AzVM -ResourceGroupName RG1 -Name vm1 -Location westeurope -Image Win2022Datacenter -Size Standard_D2s_v5 -Credential (Get-Credential) -Zone 1 -OpenPorts 3389</code></td><td><code>az vm create -g RG1 -n vm1 --image Ubuntu2204 --size Standard_D2s_v5 --admin-username azureuser --generate-ssh-keys --zone 1 --nsg-rule SSH</code></td></tr>
+    <tr><td>Crear con config detallada</td><td><code>New-AzVMConfig -VMName vm1 -VMSize ...</code> → <code>Set-AzVMOperatingSystem</code> → <code>Set-AzVMSourceImage</code> → <code>Add-AzVMNetworkInterface</code> → <code>Set-AzVMOSDisk</code> → <code>New-AzVM -VM $vm</code></td><td><code>az vm create ... --vnet-name vnet1 --subnet sub1 --public-ip-address "" --availability-set as1 --os-disk-size-gb 256 --data-disk-sizes-gb 128 --license-type Windows_Server</code></td></tr>
+    <tr><td>Estado y tamaños</td><td><code>Get-AzVM -Status</code> · <code>Get-AzVMSize -Location westeurope</code> · <code>Get-AzVMSize -ResourceGroupName RG1 -VMName vm1</code> (los del clúster)</td><td><code>az vm list -d -o table</code> · <code>az vm list-sizes -l westeurope</code> · <code>az vm list-vm-resize-options -g RG1 -n vm1</code></td></tr>
+    <tr><td>Arrancar, parar, redesplegar</td><td><code>Start-AzVM</code> · <code>Stop-AzVM -Force</code> (desasigna) · <code>Stop-AzVM -StayProvisioned</code> (solo apaga) · <code>Restart-AzVM</code> · <code>Set-AzVM -ResourceGroupName RG1 -Name vm1 -Redeploy</code></td><td><code>az vm start</code> · <code>az vm deallocate</code> · <code>az vm stop</code> (apaga sin liberar) · <code>az vm restart</code> · <code>az vm redeploy</code></td></tr>
+    <tr><td>Redimensionar</td><td><code>$vm = Get-AzVM ...; $vm.HardwareProfile.VmSize = "Standard_D4s_v5"; Update-AzVM -VM $vm -ResourceGroupName RG1</code></td><td><code>az vm resize -g RG1 -n vm1 --size Standard_D4s_v5</code></td></tr>
+    <tr><td>Discos</td><td><code>Add-AzVMDataDisk -VM $vm -Name d1 -Lun 0 -CreateOption Empty -DiskSizeInGB 256 -StorageAccountType Premium_LRS; Update-AzVM</code> · <code>New-AzSnapshot</code> · <code>New-AzDiskUpdateConfig -DiskSizeGB 512</code> + <code>Update-AzDisk</code></td><td><code>az vm disk attach -g RG1 --vm-name vm1 --name d1 --new --size-gb 256 --sku Premium_LRS</code> · <code>az vm disk detach</code> · <code>az snapshot create --source d1</code> · <code>az disk update -g RG1 -n d1 --size-gb 512</code> · <code>az disk update -g RG1 -n d1 --sku Premium_LRS</code></td></tr>
+    <tr><td>Cifrado</td><td><code>Set-AzVMDiskEncryptionExtension -ResourceGroupName RG1 -VMName vm1 -DiskEncryptionKeyVaultUrl ... -DiskEncryptionKeyVaultId ...</code> (ADE) · <code>Update-AzVM ... -EncryptionAtHost $true</code></td><td><code>az vm encryption enable -g RG1 -n vm1 --disk-encryption-keyvault kv1</code> (ADE) · <code>az vm update -g RG1 -n vm1 --enable-encryption-at-host true</code></td></tr>
+    <tr><td>Availability set</td><td><code>New-AzAvailabilitySet -ResourceGroupName RG1 -Name as1 - Location westeurope -PlatformFaultDomainCount 2 - PlatformUpdateDomainCount 5 -Sku Aligned</code></td><td><code>az vm availability-set create -g RG1 -n as1 --platform-fault-domain-count 2 --platform-update-domain-count 5</code></td></tr>
+    <tr><td>Imagen y galería</td><td><code>New-AzGallery</code> · <code>New-AzGalleryImageDefinition</code> · <code>New-AzGalleryImageVersion -TargetRegion ...</code> · generalizar: <code>Set-AzVm -Generalized</code></td><td><code>az sig create</code> · <code>az sig image-definition create</code> · <code>az sig image-version create --target-regions westeurope northeurope</code> · <code>az vm generalize</code></td></tr>
+    <tr><td>Mover</td><td><code>Move-AzResource -DestinationResourceGroupName RG2 - ResourceId &lt;vm&gt;,&lt;nic&gt;,&lt;disco&gt;</code></td><td><code>az resource move --destination-group RG2 --ids &lt;vm&gt; &lt;nic&gt; &lt;disco&gt;</code></td></tr>
+    <tr><td>Run command y acceso</td><td><code>Invoke-AzVMRunCommand -ResourceGroupName RG1 -VMName vm1 -CommandId RunPowerShellScript -ScriptPath fix.ps1</code> · <code>Set-AzVMAccessExtension</code> (reset password)</td><td><code>az vm run-command invoke -g RG1 -n vm1 --command-id RunShellScript --scripts "sudo apt update"</code> · <code>az vm user update -g RG1 -n vm1 -u azureuser -p &lt;pwd&gt;</code></td></tr>
+  </tbody>
+</table>
+<h2>7. Árbol de decisión</h2>
+<pre>¿Qué pide el enunciado?
+├─ 99,99 % con VMs ....................................................... Availability zones (≥ 2 zonas) + LB Standard
+├─ 99,95 %, o región sin zonas ........................................... Availability set (≥ 2 VMs)
+├─ Latencia mínima entre VMs ............................................. Proximity placement group
+├─ Servidor físico dedicado / compliance ................................. Dedicated host
+├─ Carga interrumpible al mínimo coste ................................... Spot VM
+├─ Disco de SO muy rápido ................................................ Premium SSD (tamaño con "s")
+├─ IOPS ajustables sin cambiar tamaño, datos ............................. Premium SSD v2 (o Ultra si extremo)
+├─ Cifrar disco temporal y cachés ........................................ Encryption at host
+├─ BitLocker / dm-crypt con Key Vault .................................... Azure Disk Encryption (retirada 2028)
+├─ Claves propias para los discos sin tocar la VM ........................ SSE con CMK (Disk Encryption Set)
+├─ Tamaño no aparece al redimensionar .................................... Deallocate y repetir
+├─ Mover a otra región ................................................... Azure Resource Mover / Site Recovery
+├─ Mover a otra suscripción .............................................. Move con VM + discos + NIC + VNet en el mismo RG
+├─ Meter una VM existente en un availability set ......................... Recrear la VM
+├─ Problema de host, RDP no responde ..................................... Redeploy (o Run command / Serial console)
+└─ No pagar cómputo mientras está parada ................................. Stop (deallocate), con IP estática si hace falta</pre>
+<h2>8. Señales → respuesta</h2>
+<table>
+  <colgroup>
+    <col style='width:40.14%'>
+    <col style='width:59.86%'>
+  </colgroup>
+  <thead>
+    <tr><th>Enunciado</th><th>Respuesta</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>"VM stopped from the OS still incurs compute charges"</td><td>Stop (deallocate) desde Azure</td></tr>
+    <tr><td>"public IP changes after Stop (deallocate)" (¡no al reiniciar!)</td><td>Usar una IP pública <strong>estática</strong> (el SKU <strong>Standard</strong> es siempre estático; SKU Basic retirado el 30 sept. 2025)</td></tr>
+    <tr><td>"data on the temporary disk was lost"</td><td>Normal: D: / sdb se pierde al desasignar, redimensionar o redesplegar</td></tr>
+    <tr><td>"the new size is not listed"</td><td>Deallocate primero (clúster)</td></tr>
+    <tr><td>"resize a VM in an availability set"</td><td>Puede exigir desasignar todas las VMs del set</td></tr>
+    <tr><td>"attach Premium SSD fails"</td><td>El tamaño no es "s" (Premium Storage capable)</td></tr>
+    <tr><td>"Ultra disk / Premium SSD v2 as OS disk"</td><td>Imposible: solo datos</td></tr>
+    <tr><td>"encrypt temp disk", "end-to-end encryption"</td><td>Encryption at host (feature registrada, VM desasignada)</td></tr>
+    <tr><td>"ADE and encryption at host on the same VM"</td><td>Incompatibles</td></tr>
+    <tr><td>"Key Vault for disk encryption not enabled"</td><td>Activar "Enabled for disk encryption" (ADE)</td></tr>
+    <tr><td>"deploy the same custom image to several regions"</td><td>Azure Compute Gallery con replicación de versiones</td></tr>
+    <tr><td>"generalize the VM before capturing"</td><td>sysprep /generalize (Windows) · <code>waagent -deprovision+user</code> (Linux) → <code>az vm generalize</code></td></tr>
+    <tr><td>"specialized image keeps the computer name and accounts"</td><td>Imagen especializada en la galería</td></tr>
+    <tr><td>"move VM to another subscription" falla</td><td>Falta mover dependientes (VNet, discos, NICs, NSGs), desasociar PIP Standard, detener Backup/ASR o deshabilitar ADE</td></tr>
+    <tr><td>"move VM to another region"</td><td>Resource Mover (o Site Recovery)</td></tr>
+    <tr><td>"add VM to availability zone after creation"</td><td>Recrear (snapshot) o Site Recovery zona a zona</td></tr>
+    <tr><td>"Windows VM cannot change to a size without temp disk"</td><td>Limitación: crear VM nueva desde snapshot</td></tr>
+    <tr><td>"use existing Windows Server licenses"</td><td>Azure Hybrid Benefit (<code>--license-type Windows_Server</code>)</td></tr>
+    <tr><td>"connect without public IP"</td><td>Bastion (o Run command / Serial console para reparar)</td></tr>
+    <tr><td>"boot problem, see the screen"</td><td>Boot diagnostics screenshot + Serial console</td></tr>
+  </tbody>
+</table>
+<h2>9. Errores a evitar</h2>
+<ol>
+  <li>Guardar datos en el disco temporal.</li>
+  <li>Elegir un tamaño sin "s" y pretender discos Premium.</li>
+  <li>Pensar que una VM se puede añadir a un availability set o a una zona después de creada.</li>
+  <li>Confundir Stop del SO con Stop (deallocate): solo el segundo deja de facturar cómputo.</li>
+  <li>Combinar ADE con encryption at host, o elegir ADE para proyectos nuevos (se retira en 2028).</li>
+  <li>Mover a otra suscripción sin los recursos dependientes en el mismo RG, o con backup activo.</li>
+  <li>Esperar un "move" nativo entre regiones: es Resource Mover o Site Recovery.</li>
+  <li>Usar Spot para producción, o Standard HDD como disco de SO en diseños nuevos.</li>
+  <li>Olvidar que redimensionar reinicia la VM y que un disco Premium SSD v2 o Ultra es zonal y sin caché.</li>
+</ol>
+</body></html>

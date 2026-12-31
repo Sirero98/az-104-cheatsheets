@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html><head><meta charset='utf-8'>
+<title>Cheatsheet AZ-104 — 12 · Virtual networks: VNet, subnets, public IPs, peering, routes and troubleshooting</title>
+<link rel='stylesheet' href='../../styles/cheatsheet.css'>
+</head><body>
+<h1>Cheatsheet AZ-104 — 12 · Virtual networks: VNet, subnets, public IPs, peering, routes and troubleshooting</h1>
+<h2>1. VNet and subnets</h2>
+<table>
+  <colgroup>
+    <col style='width:8.63%'>
+    <col style='width:91.37%'>
+  </colgroup>
+  <thead>
+    <tr><th>Concept</th><th>Rules</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>VNet</strong></td><td>Lives in <strong>one region and one subscription</strong>; one or more <strong>address spaces</strong> (RFC 1918 or public; they can be added, expanded or removed <strong>even with peering</strong>, syncing afterwards); limits: 65,536 private IPs, 3,000 subnets, <strong>650 peerings</strong> per VNet (previously 500), 1,000 VNets per region and subscription</td></tr>
+    <tr><td><strong>Subnet</strong></td><td>Cannot overlap or span two VNets; minimum <strong>/29</strong> (8 addresses, <strong>3 usable</strong>): Azure reserves <strong>5</strong> per subnet (network, gateway .1, two DNS .2 and .3, broadcast); a subnet can carry an <strong>NSG</strong>, <strong>route table</strong>, <strong>service endpoints</strong>, <strong>delegation</strong> to a service (App Service, ACI, PostgreSQL...), <strong>NAT Gateway</strong> and the <strong>private subnet</strong> setting (no implicit outbound access)</td></tr>
+    <tr><td><strong>Special subnets</strong></td><td><code>GatewaySubnet</code> (VPN / ExpressRoute, <strong>/27 or larger</strong>), <code>AzureBastionSubnet</code> (<strong>/26 or larger</strong>), <code>AzureFirewallSubnet</code> (/26), <code>AzureFirewallManagementSubnet</code> (/26), <code>RouteServerSubnet</code> (/27): exact name and no other resources</td></tr>
+    <tr><td><strong>VNet DNS</strong></td><td>Default: <strong>Azure-provided</strong> (168.63.129.16; resolves VM names in the <strong>same VNet</strong> and public names) · <strong>Custom</strong>: your own servers (DC, BIND); the change requires <strong>restarting or renewing DHCP</strong> on the VMs; can be overridden per NIC. Names across VNets → Private DNS zone (cheatsheet 14)</td></tr>
+    <tr><td><strong>Inside the VNet</strong></td><td>All subnets communicate by default (system route); filtered with NSG; a NIC can only be in a subnet of <strong>its</strong> VNet and <strong>region</strong></td></tr>
+  </tbody>
+</table>
+<h2>2. IP addresses and NICs</h2>
+<table>
+  <colgroup>
+    <col style='width:8.92%'>
+    <col style='width:60.86%'>
+    <col style='width:30.22%'>
+  </colgroup>
+  <thead>
+    <tr><th>Type</th><th>Options</th><th>Exam details</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Private IP</strong></td><td><strong>Dynamic</strong> (default; kept as long as the NIC exists) or <strong>static</strong> (reserve for DCs, DNS, NVAs)</td><td>Assigned from the subnet; configured <strong>on the NIC</strong> (ipconfig), never inside the OS</td></tr>
+    <tr><td><strong>Standard public IP</strong></td><td><strong>Static</strong> only; <strong>zone-redundant</strong> or zonal; <strong>secure by default</strong> (without an NSG allowing it, nothing gets in); 99.99 % SLA; required with Standard Load Balancer, Bastion, NAT Gateway, Firewall</td><td>The <strong>Basic</strong> IP (dynamic or static, no zones) <strong>retired on September 30, 2025</strong>: any new answer is Standard</td></tr>
+    <tr><td><strong>Public IP prefix</strong></td><td>Reserved contiguous block (/28...)</td><td>Whitelists at third parties</td></tr>
+    <tr><td><strong>DNS label</strong></td><td><code>&lt;label&gt;.&lt;region&gt;.cloudapp.azure.com</code> on the public IP</td><td>"VM reachable by name without Azure DNS"</td></tr>
+    <tr><td><strong>NIC</strong></td><td>Several <strong>ipconfigs</strong> (one primary), several NICs per VM (depending on size; one primary), <strong>IP forwarding</strong> (mandatory on NVAs), <strong>accelerated networking</strong>, own NSG, own DNS</td><td><strong>Deallocating</strong> a VM loses the dynamic public IP (no longer exists with Standard)</td></tr>
+    <tr><td><strong>Internet egress</strong></td><td><strong>Default outbound access</strong> (implicit Microsoft IP) retired on <strong>March 31, 2026</strong> for new API versions (existing VNets unaffected; new VNets create <strong>private</strong> subnets by default). <strong>Explicit</strong> egress: <strong>NAT Gateway</strong> (recommended, fixed IP, avoids SNAT exhaustion), public IP on the NIC, <strong>outbound rules</strong> of a public Standard Load Balancer, or NVA / Firewall with UDR</td><td>Flexible VMSS and VMs in private subnets <strong>have no egress</strong> without one of these. "VM cannot reach Windows Update / activate" in a private subnet → NAT Gateway</td></tr>
+    <tr><td><strong>IPv6</strong></td><td>Dual stack in VNet, subnet, NIC, Standard LB</td><td>Rare questions</td></tr>
+  </tbody>
+</table>
+<h2>3. Peering</h2>
+<table>
+  <colgroup>
+    <col style='width:23.88%'>
+    <col style='width:50.07%'>
+    <col style='width:26.04%'>
+  </colgroup>
+  <thead>
+    <tr><th>Setting</th><th>What it does</th><th>When</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Allow virtual network access</strong> (Allow access to remote VNet)</td><td>Allows traffic between the two VNets (default yes)</td><td>Disable to cut traffic without deleting the peering</td></tr>
+    <tr><td><strong>Allow forwarded traffic</strong></td><td>Accepts traffic that <strong>did not originate</strong> in the remote VNet (e.g. forwarded by an <strong>NVA</strong> in the hub)</td><td>Hub-spoke with a firewall / NVA in the hub</td></tr>
+    <tr><td><strong>Allow gateway transit</strong> (on the hub)</td><td>The hub offers its <strong>VPN / ExpressRoute gateway</strong> to the spokes</td><td>Spokes reach on-prem through the hub gateway</td></tr>
+    <tr><td><strong>Use remote gateways</strong> (on the spoke)</td><td>The spoke uses the hub gateway; <strong>cannot have its own gateway</strong> and can only use <strong>one</strong></td><td>Same; also valid with <strong>global</strong> peering</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>Regional</strong> (same region) or <strong>global</strong> (different regions); both over the backbone, no gateway or encryption, latency like inside a VNet; cost per GB. Global: the frontend of a <strong>Basic</strong> ILB cannot be reached and some services do not support it.</li>
+  <li><strong>Not transitive</strong>: A ↔ B and B ↔ C does not give A ↔ C → direct A ↔ C peering, or NVA / Azure Firewall in B with <strong>UDRs</strong> in A and C and <em>forwarded traffic</em>. Peering routes show up with next hop <strong>Virtual network peering</strong> in the effective routes.</li>
+  <li>Requirements: <strong>non-overlapping</strong> address spaces, create the peering <strong>on both VNets</strong> (the portal does both at once), <strong>Network Contributor</strong> role (or <code>virtualNetworks/virtualNetworkPeerings/write</code> + <code>peer/action</code>) on both; works across subscriptions and <strong>tenants</strong> (with a guest user or permission on both). After resizing an already-peered VNet's address space, a manual <strong>Sync</strong> on the peering is mandatory. States: <strong>Initiated</strong> (the other side is missing) → <strong>Connected</strong>; <strong>Disconnected</strong> if one is deleted.</li>
+  <li>Alternative <strong>VNet-to-VNet VPN</strong>: encrypted, transitive via gateways, bandwidth limited by the gateway SKU; only when encryption is required or peering is not possible. For hundreds of spokes → <strong>Azure Virtual Network Manager</strong> (connectivity configurations, up to 1,000 spokes).</li>
+  <li><strong>VPN Gateway fundamentals (S2S / P2S):</strong> requires <code>GatewaySubnet</code> (<strong>/27+</strong>, no NSG and no <code>0.0.0.0/0</code> UDR) + <strong>Virtual Network Gateway</strong> (<code>RouteBased</code> / IKEv2 vs legacy <code>PolicyBased</code>) + <strong>Local Network Gateway</strong> (represents on-prem VPN device's public IP and on-prem address ranges) + <strong>Connection</strong> (IPsec S2S with shared PSK). <strong>P2S</strong> supports <strong>OpenVPN</strong> (TLS 443; supports <strong>Microsoft Entra ID</strong>, certificate, or RADIUS auth), IKEv2, and SSTP (Windows only).</li>
+</ul>
+<h2>4. Routing</h2>
+<table>
+  <colgroup>
+    <col style='width:15.4%'>
+    <col style='width:26.04%'>
+    <col style='width:34.39%'>
+    <col style='width:24.17%'>
+  </colgroup>
+  <thead>
+    <tr><th>Route</th><th>Prefix</th><th>Next hop</th><th>Who creates it</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Inside the VNet</td><td>Each address space</td><td><strong>Virtual network</strong></td><td>System</td></tr>
+    <tr><td>Egress</td><td>0.0.0.0/0</td><td><strong>Internet</strong> (Azure services do not leave the backbone)</td><td>System</td></tr>
+    <tr><td>Private RFC 1918 / 100.64</td><td>10/8, 172.16/12, 192.168/16, 100.64/10</td><td><strong>None</strong> (dropped) unless they are in the address space</td><td>System</td></tr>
+    <tr><td>Peering</td><td>Remote address space</td><td><strong>Virtual network peering</strong></td><td>When the peering is created</td></tr>
+    <tr><td>On-prem</td><td>BGP prefixes or local network gateway prefixes</td><td><strong>Virtual network gateway</strong></td><td>When the gateway is created</td></tr>
+    <tr><td>Service endpoint</td><td>Service IPs</td><td><strong>VirtualNetworkServiceEndpoint</strong> (cannot be overridden)</td><td>When the endpoint is enabled on the subnet</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>UDR</strong> (route table associated with one or more subnets; <strong>one</strong> table per subnet; <strong>400</strong> routes per table, 1,000 with Virtual Network Manager): next hops <strong>Virtual appliance</strong> (+ private IP of the NVA or of the ILB in front of the NVAs; the NVA needs <strong>IP forwarding</strong> on its NIC and must live in <strong>another subnet</strong>), <strong>Virtual network gateway</strong> (VPN only, not ExpressRoute), <strong>Virtual network</strong>, <strong>Internet</strong>, <strong>None</strong> (black hole). <strong>Service tags</strong> are also accepted as prefix (e.g. <code>Storage</code>).</li>
+  <li><strong>Selection:</strong> 1st <strong>Longest Prefix Match (LPM) ALWAYS wins</strong> (e.g. a <code>/24</code> system route beats a <code>/16</code> UDR, and a <code>/24</code> UDR overrides a <code>/16</code> VNet or peering route to steer subnet traffic through an NVA); 2nd on exact prefix tie: <strong>Service Endpoint &gt; UDR &gt; BGP &gt; System</strong> (exception: VNet, peering and service endpoint routes beat BGP even if BGP advertises a longer prefix).</li>
+  <li><strong>Propagate gateway routes = No</strong> on the table: the gateway's BGP / static routes <strong>do not</strong> enter that subnet (to force on-prem traffic through an NVA). <strong>Never</strong> disable it on <code>GatewaySubnet</code> or associate with it a table that contains 0.0.0.0/0.</li>
+  <li><strong>Overriding 0.0.0.0/0</strong> (forced tunneling) toward an NVA / Firewall / VPN: steers default internet-bound traffic that way, <strong>except</strong> traffic to an enabled <strong>Service Endpoint</strong> (more specific prefix → <code>VirtualNetworkServiceEndpoint</code>, bypassing the NVA / Firewall); resources stop being directly reachable from the internet; in private subnets, routes with next hop <strong>Internet</strong> stop working without explicit egress.</li>
+  <li>Diagnostics: NIC → <strong>Effective routes</strong> (the VM must be <strong>running</strong>) and Network Watcher → <strong>Next hop</strong>.</li>
+</ul>
+<h2>5. Connectivity troubleshooting</h2>
+<table>
+  <colgroup>
+    <col style='width:20.29%'>
+    <col style='width:38.56%'>
+    <col style='width:41.15%'>
+  </colgroup>
+  <thead>
+    <tr><th>Tool (Network Watcher)</th><th>Answers</th><th>Detail</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>IP flow verify</strong></td><td>Does the NSG allow or deny this flow (source, destination, port, protocol, direction)? And <strong>which rule</strong></td><td>First step for "VM1 cannot RDP to VM2"</td></tr>
+    <tr><td><strong>NSG diagnostics</strong></td><td>Evaluation of <strong>all</strong> NSGs in the path for a flow</td><td>More complete than IP flow verify</td></tr>
+    <tr><td><strong>Effective security rules</strong> / <strong>Effective routes</strong></td><td>Rules and routes that actually apply to a NIC (subnet + NIC NSG; UDR + system)</td><td>On the NIC in the portal, <code>az network nic list-effective-nsg</code>, <code>az network nic show-effective-route-table</code></td></tr>
+    <tr><td><strong>Next hop</strong></td><td>Which way traffic to a destination leaves from a NIC</td><td>Detects a misplaced UDR or a broken peering</td></tr>
+    <tr><td><strong>Connection troubleshoot</strong></td><td><strong>One-off</strong> test VM → destination (IP, FQDN, URI, VM): reachable, latency, hops and where it breaks</td><td>Needs the Network Watcher extension on the source VM</td></tr>
+    <tr><td><strong>Connection monitor</strong></td><td>Same but <strong>continuous</strong>, with metrics and alerts (cheatsheet 15)</td><td>—</td></tr>
+    <tr><td><strong>Packet capture</strong></td><td>pcap from the VM to storage or local, with filters and time limit</td><td>Extension required</td></tr>
+    <tr><td><strong>Topology</strong></td><td>Diagram of the VNet and its resources</td><td>—</td></tr>
+    <tr><td><strong>VPN troubleshoot</strong></td><td>Diagnostics for VPN gateways and connections</td><td>—</td></tr>
+    <tr><td><strong>VNet flow logs</strong> / Traffic analytics</td><td>Log of accepted and denied flows (creation of new <strong>NSG flow logs</strong> blocked since <strong>June 30, 2025</strong>; full retirement Sept. 30, 2027)</td><td>"which traffic is being blocked"</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Checklist when two VMs cannot see each other: <strong>peering</strong> status, <strong>NSG</strong> on NIC and subnet (both must allow), <strong>UDR</strong> (next hop None or NVA down), <strong>OS firewall</strong> (Windows blocks ICMP by default), <strong>DNS</strong> (name vs IP), VM powered off, and nobody blocking <strong>168.63.129.16</strong>.</li>
+</ul>
+<h2>6. Commands that show up</h2>
+<table>
+  <colgroup>
+    <col style='width:9.78%'>
+    <col style='width:52.66%'>
+    <col style='width:37.55%'>
+  </colgroup>
+  <thead>
+    <tr><th>Task</th><th>PowerShell (Az.Network)</th><th>Azure CLI</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Create VNet and subnet</td><td><code>$sub = New-AzVirtualNetworkSubnetConfig -Name sub1 -AddressPrefix 10.0.1.0/24; New-AzVirtualNetwork -Name vnet1 -ResourceGroupName RG1 - Location westeurope -AddressPrefix 10.0.0.0/16 -Subnet $sub</code> · add: <code>Add-AzVirtualNetworkSubnetConfig ... ; Set-AzVirtualNetwork</code></td><td><code>az network vnet create -g RG1 -n vnet1 --address-prefixes 10.0.0.0/16 --subnet-name sub1 --subnet-prefixes 10.0.1.0/24</code> · <code>az network vnet subnet create -g RG1 --vnet-name vnet1 -n sub2 --address-prefixes 10.0.2.0/24</code></td></tr>
+    <tr><td>Subnet: NSG, table, delegation, private</td><td><code>Set-AzVirtualNetworkSubnetConfig -VirtualNetwork $vnet -Name sub1 - AddressPrefix ... -NetworkSecurityGroup $nsg -RouteTable $rt -Delegation $d; Set-AzVirtualNetwork</code></td><td><code>az network vnet subnet update -g RG1 --vnet-name vnet1 -n sub1 --network-security-group nsg1 --route-table rt1 --delegations Microsoft.Web/serverFarms --default-outbound false</code></td></tr>
+    <tr><td>Public IP and NIC</td><td><code>New-AzPublicIpAddress -Name pip1 -ResourceGroupName RG1 -Location westeurope -Sku Standard -AllocationMethod Static -Zone 1,2,3</code> · <code>New-AzNetworkInterface -Name nic1 ... -SubnetId &lt;id&gt; -PublicIpAddressId &lt;id&gt; - EnableIPForwarding</code> · static private IP: <code>$nic.IpConfigurations[0].PrivateIpAllocationMethod = "Static"; $nic.IpConfigurations[0].PrivateIpAddress = "10.0.1.10"; Set-AzNetworkInterface -NetworkInterface $nic</code></td><td><code>az network public-ip create -g RG1 -n pip1 --sku Standard --allocation-method Static --zone 1 2 3 --dns-name app1</code> · <code>az network nic create -g RG1 -n nic1 --vnet-name vnet1 --subnet sub1 --public-ip-address pip1 --ip-forwarding true</code> · <code>az network nic ip-config update -g RG1 --nic-name nic1 -n ipconfig1 --private-ip-address 10.0.1.10</code></td></tr>
+    <tr><td>Peering</td><td><code>Add-AzVirtualNetworkPeering -Name hub-to-spoke -VirtualNetwork $hub - RemoteVirtualNetworkId $spoke.Id -AllowGatewayTransit</code> + <code>Add-AzVirtualNetworkPeering -Name spoke-to-hub -VirtualNetwork $spoke - RemoteVirtualNetworkId $hub.Id -UseRemoteGateways -AllowForwardedTraffic</code> · <code>Get-AzVirtualNetworkPeering</code></td><td><code>az network vnet peering create -g RG1 -n hub-to-spoke --vnet-name hub --remote-vnet spoke --allow-vnet-access --allow-gateway-transit</code> + <code>az network vnet peering create -g RG1 -n spoke-to-hub --vnet-name spoke --remote-vnet hub --allow-vnet-access --allow-forwarded-traffic --use-remote-gateways</code> · <code>az network vnet peering list</code> · <code>az network vnet peering sync</code></td></tr>
+    <tr><td>Routes</td><td><code>New-AzRouteTable -Name rt1 -ResourceGroupName RG1 -Location westeurope - DisableBgpRoutePropagation</code> · <code>Add-AzRouteConfig -RouteTable $rt -Name toNVA -AddressPrefix 0.0.0.0/0 -NextHopType VirtualAppliance -NextHopIpAddress 10.0.100.4; Set-AzRouteTable</code></td><td><code>az network route-table create -g RG1 -n rt1 --disable-bgp-route-propagation true</code> · <code>az network route-table route create -g RG1 --route-table-name rt1 -n toNVA --address-prefix 0.0.0.0/0 --next-hop-type VirtualAppliance --next-hop-ip-address 10.0.100.4</code> · associate: <code>az network vnet subnet update ... --route-table rt1</code></td></tr>
+    <tr><td>NAT Gateway</td><td><code>New-AzNatGateway -Name nat1 -ResourceGroupName RG1 -Location westeurope - Sku Standard -PublicIpAddress $pip</code> + subnet <code>-NatGateway</code></td><td><code>az network nat gateway create -g RG1 -n nat1 --public-ip-addresses pip-nat --idle-timeout 10</code> · <code>az network vnet subnet update ... --nat-gateway nat1</code></td></tr>
+    <tr><td>Diagnostics</td><td><code>Get-AzEffectiveRouteTable -NetworkInterfaceName nic1 -ResourceGroupName RG1</code> · <code>Get-AzEffectiveNetworkSecurityGroup</code> · <code>Test-AzNetworkWatcherIPFlow - NetworkWatcher $nw -TargetVirtualMachineId &lt;id&gt; -Direction Inbound - Protocol TCP -LocalIPAddress 10.0.1.4 -LocalPort 3389 -RemoteIPAddress 203.0.113.5 -RemotePort 60000</code> · <code>Get-AzNetworkWatcherNextHop</code></td><td><code>az network nic show-effective-route-table -g RG1 -n nic1 -o table</code> · <code>az network nic list-effective-nsg -g RG1 -n nic1</code> · <code>az network watcher test-ip-flow --vm vm1 -g RG1 --direction Inbound --protocol TCP --local 10.0.1.4:3389 --remote 203.0.113.5:60000</code> · <code>az network watcher show-next-hop --vm vm1 -g RG1 --source-ip 10.0.1.4 --dest-ip 10.1.0.4</code></td></tr>
+  </tbody>
+</table>
+<h2>7. Decision tree</h2>
+<pre>What does the wording ask for?
+├─ Subnet for N VMs .................................................. Prefix with N + 5 addresses (minimum /29 = 3 usable)
+├─ Connect two VNets, low latency, no encryption ..................... Peering (regional or global)
+├─ Spokes using the hub VPN / ExpressRoute ........................... Gateway transit (hub) + Use remote gateways (spoke)
+├─ Spoke A → spoke C through the hub ................................. UDR to the hub NVA + Allow forwarded traffic
+├─ Encrypted connection between VNets ................................ VNet-to-VNet VPN
+├─ All outbound traffic through a firewall ........................... UDR 0.0.0.0/0 → Virtual appliance (IP forwarding on the NVA)
+├─ Keep on-prem routes out of a subnet ............................... Route table with "Propagate gateway routes = No"
+├─ Drop traffic to a range ........................................... Route with next hop None
+├─ Find out why VM1 cannot reach VM2 ................................. IP flow verify → Next hop → Effective routes / rules
+├─ Find out which NSG blocks ......................................... NSG diagnostics / Effective security rules
+├─ Fixed outbound IP for all VMs ..................................... NAT Gateway
+├─ VMs with no internet egress in a new VNet ......................... Private subnet by default → NAT Gateway / PIP / LB outbound
+├─ Public IP that survives zone failures and has an SLA .............. Standard, static, zone-redundant
+└─ Two VNets with the same range must talk ........................... Impossible with peering: change ranges (or NAT on an NVA)</pre>
+<h2>8. Signals → answer</h2>
+<table>
+  <colgroup>
+    <col style='width:41.58%'>
+    <col style='width:58.42%'>
+  </colgroup>
+  <thead>
+    <tr><th>Wording</th><th>Answer</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>"subnet /29, only 3 addresses available"</td><td>Correct: Azure reserves 5 per subnet</td></tr>
+    <tr><td>"address spaces overlap", "peering fails", "resized peered VNet"</td><td>Change one VNet's range; after resizing an already-peered VNet, run <strong>Sync</strong> on the peering</td></tr>
+    <tr><td>"VNet1 peered to VNet2, VNet2 peered to VNet3, VNet1 cannot reach VNet3"</td><td>Peering is not transitive: peering 1-3 or NVA + UDR</td></tr>
+    <tr><td>"spoke VMs must reach on-premises through the hub gateway"</td><td>Allow gateway transit + Use remote gateways</td></tr>
+    <tr><td>"traffic from spoke through the firewall in the hub is dropped"</td><td>Allow forwarded traffic is missing on the peering (and the UDR)</td></tr>
+    <tr><td>"peering status Initiated"</td><td>The peering on the other VNet still has to be created</td></tr>
+    <tr><td>"Basic public IP", "dynamic public IP"</td><td>Retired: use Standard static</td></tr>
+    <tr><td>"VM cannot reach the internet after creating a new VNet"</td><td>Private subnet: add a NAT Gateway (or PIP / LB outbound)</td></tr>
+    <tr><td>"same outbound IP for all VMs", "SNAT exhaustion"</td><td>NAT Gateway</td></tr>
+    <tr><td>"route all traffic through the NVA"</td><td>UDR 0.0.0.0/0 → Virtual appliance + IP forwarding</td></tr>
+    <tr><td>"NVA receives traffic but does not forward it"</td><td>Enable IP forwarding on the NIC (and in the OS)</td></tr>
+    <tr><td>"on-premises routes should not apply to subnet X"</td><td>Disable BGP route propagation on its route table</td></tr>
+    <tr><td>"which rule blocks RDP"</td><td>IP flow verify</td></tr>
+    <tr><td>"traffic takes an unexpected path"</td><td>Next hop / Effective routes</td></tr>
+    <tr><td>"effective routes show nothing"</td><td>The VM is deallocated: start it</td></tr>
+    <tr><td>"VMs cannot resolve each other by name"</td><td>Different VNets → Private DNS zone linked to both; custom DNS → the server must forward to 168.63.129.16</td></tr>
+    <tr><td>"DNS server changed but VMs still use the old one"</td><td>Restart the VMs / renew DHCP</td></tr>
+    <tr><td>"NIC in a different region than the VNet"</td><td>Impossible: the NIC must be in the VNet's region</td></tr>
+  </tbody>
+</table>
+<h2>9. Mistakes to avoid</h2>
+<ol>
+  <li>Calculating hosts without subtracting the 5 reserved addresses, or using /30 or /31 as a subnet.</li>
+  <li>Believing peering is transitive or that it includes the gateway without enabling transit / remote gateways.</li>
+  <li>Setting Use remote gateways on a spoke that already has its own gateway.</li>
+  <li>Forgetting IP forwarding on the NVA or deploying it in the same subnet it routes for (loop).</li>
+  <li>Associating a table with 0.0.0.0/0 to the GatewaySubnet or disabling its BGP propagation.</li>
+  <li>Assuming a UDR can override a service endpoint route.</li>
+  <li>Designing with Basic IPs or implicit internet egress: they no longer exist for new deployments.</li>
+  <li>Looking for the fault in the OS before checking NSG (NIC and subnet), UDR and peering status.</li>
+</ol>
+</body></html>

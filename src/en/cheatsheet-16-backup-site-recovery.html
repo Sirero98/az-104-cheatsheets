@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html><head><meta charset='utf-8'>
+<title>Cheatsheet AZ-104 — 16 · Backup and recovery: vaults, policies, restore and Site Recovery</title>
+<link rel='stylesheet' href='../../styles/cheatsheet.css'>
+</head><body>
+<h1>Cheatsheet AZ-104 — 16 · Backup and recovery: vaults, policies, restore and Site Recovery</h1>
+<h2>1. The two vaults</h2>
+<table>
+  <colgroup>
+    <col style='width:10.07%'>
+    <col style='width:57.27%'>
+    <col style='width:32.66%'>
+  </colgroup>
+  <thead>
+    <tr><th></th><th>Recovery Services vault</th><th>Backup vault</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>What it protects</td><td><strong>Azure VMs</strong>, <strong>Azure Files</strong> (SMB), <strong>SQL Server and SAP HANA in VMs</strong>, <strong>MARS</strong> (Windows files, folders and system state), <strong>MABS / DPM</strong> (on-prem), and <strong>Azure Site Recovery</strong></td><td><strong>Managed disks</strong>, <strong>Blobs</strong> (operational and vaulted), <strong>Azure Database for PostgreSQL / MySQL</strong>, <strong>AKS</strong></td></tr>
+    <tr><td>Region</td><td>For <strong>backup</strong>, the vault must be in the <strong>same region</strong> as what it protects; for <strong>Site Recovery</strong>, in <strong>any region except the source one</strong></td><td>Same region as the resource</td></tr>
+    <tr><td>Redundancy</td><td><strong>LRS / ZRS / GRS</strong> (with optional <strong>Cross Region Restore</strong>); set <strong>before the first backup</strong></td><td>LRS / ZRS / GRS</td></tr>
+    <tr><td>Security</td><td><strong>Soft delete</strong> (14 days by default, free, <strong>always on</strong>, extendable to 180), <strong>MUA</strong> (multi-user authorization with <strong>Resource Guard</strong> for critical operations), vault <strong>immutability</strong>, CMK, private endpoints</td><td>Same</td></tr>
+    <tr><td>Management</td><td><strong>Business Continuity Center</strong> (formerly Backup center): single view of vaults, jobs, policies, alerts and reports across all subscriptions</td><td>Same</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>"Vault in another region to protect against regional disaster" → that is <strong>GRS + Cross Region Restore</strong> (backup) or <strong>Site Recovery</strong> (DR); VM backup requires the vault in its region.</li>
+</ul>
+<h2>2. Azure VM backup</h2>
+<table>
+  <colgroup>
+    <col style='width:10.36%'>
+    <col style='width:89.64%'>
+  </colgroup>
+  <thead>
+    <tr><th>Aspect</th><th>Detail</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>How it works</td><td>The <strong>VMSnapshot</strong> extension (Windows: <strong>VSS</strong>, app-consistent; Linux: file-consistent, app-consistent with <strong>pre/post scripts</strong>) takes a <strong>snapshot</strong> (instant tier, in the RG <code>AzureBackupRG_&lt;region&gt;_1</code>) and then transfers it <strong>incrementally</strong> to the vault (can take up to 8 h); there is also the <strong>agentless crash-consistent</strong> mode</td></tr>
+    <tr><td><strong>Standard policy</strong></td><td>Once a <strong>day or a week</strong>; snapshot retained <strong>1-5 days</strong> (instant restore); daily / weekly / monthly / yearly retention (up to 9,999 days)</td></tr>
+    <tr><td><strong>Enhanced policy</strong></td><td><strong>Several per day</strong> (every 4, 6, 8 or 12 h), snapshot up to <strong>30 days</strong>, <strong>zone-redundant</strong> snapshots; <strong>mandatory</strong> for <strong>Premium SSD v2</strong> / <strong>Ultra</strong> disks and confidential VMs; for <strong>Trusted Launch</strong> it is the portal's option (Standard only via recent CLI / PowerShell / REST)</td></tr>
+    <tr><td>Restore</td><td><strong>Create new VM</strong> (new, same or different RG / VNet) · <strong>Restore disks</strong> (to a storage account / RG; then the VM is created manually or with a template; to change settings) · <strong>Replace existing</strong> (replaces disks of the original VM, keeps NIC and IP; <strong>requires the original VM to still exist AND a staging storage account in the same region</strong> to hold a safety snapshot) · <strong>Cross Region Restore</strong> (in the paired region; requires <strong>GRS + CRR</strong> enabled) · <strong>Cross subscription restore</strong> · <strong>File recovery</strong> (iSCSI script mounts recovery point for up to 12 h to copy individual files; <strong>must run on a machine of the same OS family</strong> — Windows for Windows, Linux for Linux) · restore to a specific <strong>zone</strong>; <strong>selective disk</strong> backup / restore</td></tr>
+    <tr><td>Stop</td><td><strong>Stop backup</strong>: <em>retain backup data</em> (no more copies are taken, restores still possible) or <em>delete backup data</em> (goes into <strong>soft delete</strong> for 14 days)</td></tr>
+    <tr><td>Requirements</td><td>VM and vault in the <strong>same region</strong>; <strong>VM agent</strong> installed; disks up to <strong>64 TB</strong> (32 disks, 512 TB in total); VMs with <strong>ADE</strong> need Backup to read the keys from the Key Vault (BEK / KEK copy); no <strong>CanNotDelete locks</strong> on the snapshot RG; port 443 to the Storage / Backup service tags</td></tr>
+    <tr><td>Cost</td><td>Per <strong>protected instance</strong> (actual data size, excluding the temporary disk) + vault storage; <strong>vault-archive tier</strong> for long retention</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>"Backup every 4 hours" → Enhanced. "Restore to a different VNet / change size" → Restore disks + create VM. "Restore a single file" → File recovery. "Backup fails after enabling encryption" → Backup permissions on Key Vault. "Backup fails: lock" → remove the lock from <code>AzureBackupRG</code>.</li>
+</ul>
+<h2>3. Other workloads</h2>
+<table>
+  <colgroup>
+    <col style='width:15.68%'>
+    <col style='width:37.7%'>
+    <col style='width:46.62%'>
+  </colgroup>
+  <thead>
+    <tr><th>Workload</th><th>How</th><th>Exam details</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Azure Files</strong></td><td>Share <strong>snapshots</strong> orchestrated by Backup, stored in the <strong>same storage account</strong>; daily or <strong>hourly</strong> policy (several per day); GFS retention</td><td>Restore of the <strong>whole share</strong> or <strong>item-level</strong> (files / folders) in place or to another location; Backup enables soft delete and places a <strong>lock</strong> on the account; needs the account and the vault in the same region</td></tr>
+    <tr><td><strong>SQL Server / SAP HANA in VM</strong></td><td>Workload extension in the VM; full, differential and <strong>log every 15 min</strong></td><td>Restores <strong>individual databases</strong> to a point in time</td></tr>
+    <tr><td><strong>MARS agent</strong> (Microsoft Azure Recovery Services)</td><td>Agent on <strong>Windows</strong> (on-prem or VM) for <strong>files, folders and system state</strong>; registered with the <strong>vault credentials</strong> and a <strong>passphrase</strong> (if lost, no restore)</td><td>Maximum <strong>3 backups per day</strong>; <strong>no Linux</strong>, no full VM, not app-aware; bandwidth throttling; restores to the same machine or another one</td></tr>
+    <tr><td><strong>MABS / DPM</strong></td><td>On-prem backup server (Hyper-V, VMware, SQL, Exchange, SharePoint) with disk → vault copy</td><td>"back up on-premises VMware VMs to Azure" → MABS</td></tr>
+    <tr><td><strong>Disks</strong> (Backup vault)</td><td>Operational incremental snapshots, agentless</td><td>For disks without a protected VM</td></tr>
+    <tr><td><strong>Blobs</strong> (Backup vault)</td><td><strong>Operational</strong>: continuous, uses versioning + change feed + soft delete + <strong>point-in-time restore</strong> in the account itself · <strong>Vaulted</strong>: copy in the vault</td><td>"restore the container to yesterday" → operational</td></tr>
+  </tbody>
+</table>
+<h2>4. Monitoring backup</h2>
+<table>
+  <colgroup>
+    <col style='width:17.99%'>
+    <col style='width:82.01%'>
+  </colgroup>
+  <thead>
+    <tr><th>Feature</th><th>Detail</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Jobs</strong></td><td>Status of backups and restores per vault (and centralized in Business Continuity Center)</td></tr>
+    <tr><td><strong>Azure Monitor alerts for backup</strong></td><td><strong>Built-in</strong> alerts (backup / restore failure, security events such as deletions) already active in the vault; routed with <strong>action groups</strong> (email, SMS, runbook); shown in Monitor → Alerts</td></tr>
+    <tr><td><strong>Backup reports</strong></td><td>Vault diagnostic setting → <strong>Log Analytics</strong> (<code>AddonAzureBackup*</code> categories); workbooks with compliance, consumption, jobs; email reports</td></tr>
+    <tr><td><strong>Metrics</strong></td><td>Backup Health Events, Restore Health Events (metric alerts)</td></tr>
+  </tbody>
+</table>
+<h2>5. Azure Site Recovery (disaster recovery)</h2>
+<table>
+  <colgroup>
+    <col style='width:10.79%'>
+    <col style='width:89.21%'>
+  </colgroup>
+  <thead>
+    <tr><th>Piece</th><th>Detail</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Scenarios</td><td><strong>Azure → Azure</strong> (another region), <strong>zone → zone</strong>, <strong>VMware / physical → Azure</strong> (replication appliance), <strong>Hyper-V → Azure</strong> (provider + agent, with or without VMM)</td></tr>
+    <tr><td>A2A components</td><td>Vault in a <strong>different region</strong> from the VMs; <strong>cache storage account</strong> in the <strong>source</strong> region; <strong>Mobility service</strong> extension (installs itself); target resources created with the <strong>asr</strong> suffix (RG, VNet, availability set); <code>-ASRReplica</code> replica disks</td></tr>
+    <tr><td>Replication</td><td><strong>Continuous</strong>: every write goes to the cache and from there to the target; <strong>crash-consistent points every 5 min</strong> (fixed); <strong>app-consistent</strong> per the policy (default <strong>disabled</strong>, 0 h); <strong>default recovery point retention 1 day</strong> (A2A max <strong>15 days</strong>); <strong>multi-VM consistency</strong> (replication group) for shared points</td></tr>
+    <tr><td>Network mapping</td><td>Which target VNet / subnet corresponds to each source VNet; target IPs and NSG configurable per VM</td></tr>
+    <tr><td><strong>Test failover</strong></td><td>Brings up the VMs in an <strong>isolated</strong> test network <strong>without touching</strong> production or replication; after validation, run mandatory <strong><code>Cleanup test failover</code></strong> (deletes test VMs/disks — <strong>real failover is blocked until cleanup completes!</strong>)</td></tr>
+    <tr><td><strong>Failover</strong></td><td>Choose the point: <em>latest</em> (processes pending data), <em>latest processed</em> (minimum RTO), <em>latest app-consistent</em>, or custom; creates the VMs at the target; then <strong>Commit</strong> (deletes the other points)</td></tr>
+    <tr><td><strong>Re-protect</strong></td><td>Reverses the replication (target → source) to be able to go back</td></tr>
+    <tr><td><strong>Failback</strong></td><td>Failover back to the source once re-protected</td></tr>
+    <tr><td><strong>Recovery plan</strong></td><td>Groups VMs, defines <strong>boot order</strong> by groups, <strong>scripts</strong> (Automation runbooks) and <strong>manual actions</strong>; one click for the whole tier</td></tr>
+    <tr><td>Requirements</td><td>Managed disks; outbound 443 to the Storage, AzureSiteRecovery, EventHub, AzureActiveDirectory service tags; capacity at the target; target VM size configurable</td></tr>
+    <tr><td>Cost</td><td>Per protected instance (first 31 days free) + cache and replica storage</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>Backup vs Site Recovery:</strong> backup = point-in-time copies to recover data or lost VMs (RPO of hours, high RTO); ASR = continuous replica to keep operating in another region (RPO of minutes, RTO of minutes). "RPO 1 hour, RTO 2 hours" → ASR. "Keep 7 years of recovery points" → backup. Both can coexist, but when <strong>moving</strong> a VM both must be disabled.</li>
+</ul>
+<h2>6. Commands that show up</h2>
+<table>
+  <colgroup>
+    <col style='width:7.19%'>
+    <col style='width:61.44%'>
+    <col style='width:31.37%'>
+  </colgroup>
+  <thead>
+    <tr><th>Task</th><th>PowerShell (Az.RecoveryServices)</th><th>Azure CLI</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Vault</td><td>Recovery Services vault: <code>New-AzRecoveryServicesVault -Name rsv1 -ResourceGroupName RG1 -Location westeurope</code> · <code>Set-AzRecoveryServicesVaultContext -Vault $v</code> (or <code>-VaultId</code>) · <code>Set-AzRecoveryServicesBackupProperty -Vault $v -BackupStorageRedundancy GeoRedundant -EnableCrossRegionRestore</code> · Backup vault (Blobs/Disks/PostgreSQL): <code>New-AzDataProtectionBackupVault</code></td><td>Recovery Services vault: <code>az backup vault create -n rsv1 -g RG1 -l westeurope</code> · <code>az backup vault backup-properties set -n rsv1 -g RG1 --backup-storage-redundancy GeoRedundant --cross-region-restore-flag true</code> · <code>az backup vault backup-properties set -n rsv1 -g RG1 --soft-delete-feature-state AlwaysOn --soft-delete-duration 30</code> · Backup vault: <code>az dataprotection backup-vault create</code></td></tr>
+    <tr><td>Policy</td><td><code>Get-AzRecoveryServicesBackupProtectionPolicy -Name DefaultPolicy</code> · <code>$sched = Get-AzRecoveryServicesBackupSchedulePolicyObject -WorkloadType AzureVM -PolicySubType Enhanced; $ret = Get-AzRecoveryServicesBackupRetentionPolicyObject -WorkloadType AzureVM; New-AzRecoveryServicesBackupProtectionPolicy -Name p1 -WorkloadType AzureVM - SchedulePolicy $sched -RetentionPolicy $ret</code></td><td><code>az backup policy list -v rsv1 -g RG1</code> · <code>az backup policy create -n p1 -v rsv1 -g RG1 - -backup-management-type AzureIaasVM --policy @policy.json</code> · <code>az backup policy set</code></td></tr>
+    <tr><td>Protect VM</td><td><code>Enable-AzRecoveryServicesBackupProtection -Policy $pol -Name vm1 -ResourceGroupName RG1</code> · <code>Backup-AzRecoveryServicesBackupItem -Item $item</code> (now)</td><td><code>az backup protection enable-for-vm -v rsv1 -g RG1 --vm vm1 --policy-name DefaultPolicy</code> · <code>az backup protection backup-now -v rsv1 -g RG1 -c vm1 -i vm1 --backup-management-type AzureIaasVM --retain-until 31-12-2026</code></td></tr>
+    <tr><td>Restore</td><td><code>$rp = Get-AzRecoveryServicesBackupRecoveryPoint -Item $item; Restore-AzRecoveryServicesBackupItem -RecoveryPoint $rp[0] -StorageAccountName st1 - StorageAccountResourceGroupName RG1 -TargetResourceGroupName RG-restore</code> (restore disks) · <code>-RestoreAsUnmanagedDisks</code> · cross region: <code>-RestoreToSecondaryRegion</code></td><td><code>az backup recoverypoint list -v rsv1 -g RG1 -c vm1 -i vm1 --backup-management-type AzureIaasVM</code> · <code>az backup restore restore-disks -v rsv1 -g RG1 -c vm1 -i vm1 --rp-name &lt;rp&gt; --storage-account st1 --target-resource-group RG-restore</code> · <code>--restore-mode OriginalLocation</code> (replace existing) · <code>az backup restore files mount-rp</code> (file recovery)</td></tr>
+    <tr><td>Stop / jobs</td><td><code>Disable-AzRecoveryServicesBackupProtection -Item $item [-RemoveRecoveryPoints -Force]</code> · <code>Get-AzRecoveryServicesBackupJob -Status InProgress</code> · <code>Undo-AzRecoveryServicesBackupItemDeletion</code> (soft delete)</td><td><code>az backup protection disable -v rsv1 -g RG1 -c vm1 -i vm1 [--delete-backup-data true]</code> · <code>az backup job list -v rsv1 -g RG1 -o table</code> · <code>az backup protection undelete</code></td></tr>
+    <tr><td>Files and MARS</td><td><code>Enable-AzRecoveryServicesBackupProtection -WorkloadType AzureFiles -Name share1 - StorageAccountName st1 -Policy $pol</code> · MARS: download the agent + <code>Get-AzRecoveryServicesVaultSettingsFile -Backup</code> (vault credentials)</td><td><code>az backup protection enable-for-azurefileshare -v rsv1 -g RG1 --storage-account st1 --azure-file-share share1 --policy-name p1</code></td></tr>
+    <tr><td>Site Recovery</td><td><code>New-AzRecoveryServicesAsrFabric</code>, <code>New-AzRecoveryServicesAsrProtectionContainerMapping</code>, <code>New-AzRecoveryServicesAsrPolicy -AzureToAzure -RecoveryPointRetentionInHours 24 - ApplicationConsistentSnapshotFrequencyInHours 4</code>, <code>New-AzRecoveryServicesAsrReplicationProtectedItem</code>, <code>Start-AzRecoveryServicesAsrTestFailoverJob</code>, <code>Start-AzRecoveryServicesAsrUnplannedFailoverJob - Direction PrimaryToRecovery</code>, <code>Start-AzRecoveryServicesAsrCommitFailoverJob</code>, <code>Update-AzRecoveryServicesAsrProtectionDirection</code> (re-protect)</td><td>No native ASR commands in Azure CLI (portal / PowerShell / REST)</td></tr>
+  </tbody>
+</table>
+<h2>7. Decision tree</h2>
+<pre>What does the wording ask for?
+├─ Protect Azure VMs against deletion / corruption ....................... Recovery Services vault + policy (Standard / Enhanced)
+├─ Several backups a day, Premium SSD v2 or Trusted Launch ............... Enhanced policy
+├─ Restore a file from a VM .............................................. File recovery (iSCSI mount)
+├─ Restore the VM with another size / network ............................ Restore disks + create VM
+├─ Restore in the paired region .......................................... GRS + Cross Region Restore
+├─ Protect against backup deletion / ransomware .......................... Soft delete (14-180 days) + MUA + immutability
+├─ Files and folders of an on-prem Windows server ........................ MARS agent (3 per day)
+├─ On-prem Hyper-V / VMware VMs to Azure (backup) ........................ MABS / DPM
+├─ Azure Files share with per-file restore ............................... Azure Files backup (snapshots)
+├─ SQL databases in a VM with 15 min RPO ................................. SQL in VM backup (workload)
+├─ Disks / blobs / PostgreSQL ............................................ Backup vault
+├─ Keep operating in another region if the primary fails (RTO minutes) ... Site Recovery A2A + recovery plan
+├─ Test DR without affecting production .................................. Test failover
+├─ Return to the original region after DR ................................ Re-protect + failover (failback)
+├─ Notify when a backup fails ............................................ Built-in Backup alerts + action group
+└─ Backup compliance report .............................................. Backup reports (Log Analytics)</pre>
+<h2>8. Signals → answer</h2>
+<table>
+  <colgroup>
+    <col style='width:41.73%'>
+    <col style='width:58.27%'>
+  </colgroup>
+  <thead>
+    <tr><th>Wording</th><th>Answer</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>"vault must be in a different region than the VMs"</td><td>For <strong>backup</strong> it is impossible (same region); for <strong>ASR</strong> yes</td></tr>
+    <tr><td>"change vault redundancy to GRS" fails</td><td>Items are already protected: it is set before the first backup</td></tr>
+    <tr><td>"restore the VM in the paired region"</td><td>Cross Region Restore (GRS + CRR enabled beforehand)</td></tr>
+    <tr><td>"backup twice a day"</td><td>Enhanced policy</td></tr>
+    <tr><td>"Trusted Launch VM, backup from the portal"</td><td>Enhanced policy (Standard only via recent CLI / PowerShell / REST)</td></tr>
+    <tr><td>"recover a deleted backup"</td><td>Soft delete: Undelete within 14 days (up to 180 if extended)</td></tr>
+    <tr><td>"prevent admins from deleting backups"</td><td>MUA with Resource Guard + immutability</td></tr>
+    <tr><td>"backup fails: CanNotDelete lock"</td><td>Remove the lock from the <code>AzureBackupRG_*</code> RG</td></tr>
+    <tr><td>"VM with Azure Disk Encryption backup fails"</td><td>Grant Backup permissions on Key Vault (Backup Management Service)</td></tr>
+    <tr><td>"restore only one disk"</td><td>Selective disk restore</td></tr>
+    <tr><td>"restore files without restoring the VM"</td><td>File recovery script (iSCSI, up to 12 h, on a machine of the <strong>same OS family</strong>)</td></tr>
+    <tr><td>"MARS on Linux"</td><td>Does not exist: MARS is Windows only (use VM backup or MABS)</td></tr>
+    <tr><td>"MARS backs up 5 times a day"</td><td>Maximum 3</td></tr>
+    <tr><td>"restore a single file from the Azure file share"</td><td>Item-level restore from the snapshot</td></tr>
+    <tr><td>"on-premises VMware VMs replicated to Azure"</td><td>Site Recovery (appliance)</td></tr>
+    <tr><td>"RPO of minutes, RTO of minutes"</td><td>Site Recovery</td></tr>
+    <tr><td>"test the DR plan without downtime"</td><td>Test failover (isolated network) + <strong>Cleanup test failover</strong> afterwards</td></tr>
+    <tr><td>"VMs must start in order (DB before web)"</td><td>Recovery plan with groups</td></tr>
+    <tr><td>"after failover, replicate back"</td><td>Re-protect</td></tr>
+    <tr><td>"Mobility service not installed"</td><td>Installs itself when A2A replication is enabled (check outbound 443)</td></tr>
+    <tr><td>"app-consistent recovery points every 4 hours"</td><td>Replication policy (app-consistent frequency; disabled by default)</td></tr>
+  </tbody>
+</table>
+<h2>9. Mistakes to avoid</h2>
+<ol>
+  <li>Creating the backup vault in a different region from the VMs (the opposite of Site Recovery).</li>
+  <li>Changing the vault redundancy after the first backup: it cannot be done.</li>
+  <li>Using a Standard policy with Premium SSD v2 / Ultra (or with Trusted Launch from the portal).</li>
+  <li>Confusing backup (points in time, retention) with Site Recovery (continuous replica, failover).</li>
+  <li>Performing a real failover to "test" DR: that is Test failover.</li>
+  <li>Expecting MARS on Linux or more than 3 daily copies; or using MARS for a full VM.</li>
+  <li>Forgetting soft delete when working out when the data disappears (14 more days).</li>
+  <li>Placing locks on the Backup snapshot resource group.</li>
+  <li>Moving a VM to another subscription / RG without stopping backup and replication first.</li>
+</ol>
+</body></html>
